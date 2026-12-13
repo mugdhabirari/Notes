@@ -4,18 +4,33 @@ A private Android app with a home screen widget that two people share: a photo o
 
 **Runs completely free:** Firebase free (Spark) plan and a free Cloudflare Worker. No credit card.
 
-## Progress
+## Start here
+
+1. **[docs/SETUP.md](docs/SETUP.md)**: step-by-step setup (Android Studio, Firebase, Cloudflare, APK).
+2. **[docs/TESTING.md](docs/TESTING.md)**: a checklist to test each phase on both phones.
+
+## Phases
 
 | Phase | What | Status |
 |---|---|---|
-| 1 | Project + Firebase setup, silent sign-in test | 🟡 ready to test, see [docs/PHASE1.md](docs/PHASE1.md) |
-| 2 | 6-character codes and pairing | ⏳ |
-| 3 | Typed notes | ⏳ |
-| 4 | Doodle canvas | ⏳ |
-| 5 | Photo of the day with 24h expiry | ⏳ |
-| 6 | Home screen widget | ⏳ |
-| 7 | Instant updates (FCM via Cloudflare Worker) | ⏳ |
-| 8 | Security rules review + install APK on both phones | ⏳ |
+| 1 | Project + Firebase setup | ✅ built, ready to test |
+| 2 | 6-character codes and pairing (+ unlink / re-pair) | ✅ built, ready to test |
+| 3 | Typed notes (works offline) | ✅ built, ready to test |
+| 4 | Doodle canvas (colors, eraser, undo, clear) | ✅ built, ready to test |
+| 5 | Photo of the day, gone after 24h | ✅ built, ready to test |
+| 6 | Home screen widget (4×3, resizable, light/dark) | ✅ built, ready to test |
+| 7 | Instant updates: FCM sent by a free Cloudflare Worker | ✅ built and tested (Worker) |
+| 8 | Security rules + APK install guide | ✅ rules tested (15 emulator tests) |
+
+## What's where
+
+| Folder / file | What it is |
+|---|---|
+| `app/` | The Android app (Kotlin, Jetpack Compose, Glance widget) |
+| `firestore.rules` | Security rules: paste into Firebase console → Firestore → Rules |
+| `worker/` | Cloudflare Worker: sends the instant push and deletes expired photos hourly |
+| `tests/rules/` | Automated tests for the security rules (Firebase emulator) |
+| `gradle.properties` | Put your Worker's address here (`ourSecretNotesWorkerUrl=`) |
 
 ## How it fits together
 
