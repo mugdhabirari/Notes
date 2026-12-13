@@ -1,0 +1,8 @@
+<resources>
+    <!-- Only used for the split second before Compose draws. Real colors live in ui/theme. -->
+    <style name="Theme.OurSecretNotes" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/cream</item>
+    </style>
+    <color name="cream">#FFF8F3</color>
+    <color name="blush">#F6C6D0</color>
+</resources>
