@@ -6,6 +6,9 @@ A private Android app with a home screen widget that two people share: a photo o
 
 ## Start here
 
+**Easiest (no Android Studio):** **[docs/NO-COMPUTER.md](docs/NO-COMPUTER.md)**. GitHub builds the APK for you; you download it under **Releases**.
+
+Or build it yourself:
 1. **[docs/SETUP.md](docs/SETUP.md)**: step-by-step setup (Android Studio, Firebase, Cloudflare, APK).
 2. **[docs/TESTING.md](docs/TESTING.md)**: a checklist to test each phase on both phones.
 
