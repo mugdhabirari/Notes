@@ -15,7 +15,12 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1-phase1"
+        versionName = "1.0"
+
+        // Address of your Cloudflare Worker (set in gradle.properties after Phase 7).
+        // Not a secret: the Worker checks every request with Firebase sign-in tokens.
+        val workerUrl = (project.findProperty("ourSecretNotesWorkerUrl") as String?)?.trim().orEmpty()
+        buildConfigField("String", "WORKER_URL", "\"$workerUrl\"")
     }
 
     buildTypes {
@@ -28,11 +33,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 }
 
 kotlin {
-    jvmToolchain(17)
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
 
 dependencies {
@@ -51,5 +61,9 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    implementation(libs.firebase.messaging)
+
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.play.services)
 }
