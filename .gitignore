@@ -1,0 +1,25 @@
+# Build output and IDE files
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Firebase config for the app: you download this yourself and put it in app/.
+# Kept out of git so it never ends up in a public place by accident.
+/app/google-services.json
+
+# Cloudflare Worker (later phases): never commit secrets or local env files
+node_modules/
+.dev.vars
+.wrangler/
+*service-account*.json
