@@ -23,8 +23,24 @@ android {
         buildConfigField("String", "WORKER_URL", "\"$workerUrl\"")
     }
 
+    // Signing key for release APKs. On GitHub it comes from the repository secrets
+    // (see the "Build APK" workflow); nothing secret is stored in the code.
+    val keystorePath = System.getenv("OSN_KEYSTORE")
+    signingConfigs {
+        create("release") {
+            if (keystorePath != null) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("OSN_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("OSN_KEY_ALIAS") ?: "osn"
+                keyPassword = System.getenv("OSN_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = if (keystorePath != null) signingConfigs.getByName("release")
+                else signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
