@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Our secret notes</string>
+    <string name="widget_description">Your shared photo of the day, notes and doodles</string>
 </resources>
