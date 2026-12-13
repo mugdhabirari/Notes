@@ -1,0 +1,198 @@
+package com.oursecretnotes.app.ui
+
+import android.app.Application
+import android.net.Uri
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.oursecretnotes.app.data.AuthRepository
+import com.oursecretnotes.app.data.FriendlyException
+import com.oursecretnotes.app.data.ImageUtils
+import com.oursecretnotes.app.data.Item
+import com.oursecretnotes.app.data.ItemsRepository
+import com.oursecretnotes.app.data.PairInfo
+import com.oursecretnotes.app.data.PairingRepository
+import com.oursecretnotes.app.data.Prefs
+import com.oursecretnotes.app.data.PushTokens
+import com.oursecretnotes.app.sync.Jobs
+import com.oursecretnotes.app.widget.WidgetCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = Prefs(app)
+    private val ctx get() = getApplication<Application>()
+
+    val uid = MutableStateFlow<String?>(null)
+    val startError = MutableStateFlow<String?>(null)
+    val nickname = MutableStateFlow(prefs.nickname)
+    val pairId = MutableStateFlow(prefs.pairId)
+    val myCode = MutableStateFlow(prefs.myCode)
+    val busy = MutableStateFlow(false)
+    /** Short message shown at the bottom of the screen. */
+    val toast = MutableStateFlow<String?>(null)
+
+    val myPairs: StateFlow<List<PairInfo>> = uid.flatMapLatest { u ->
+        if (u == null) flowOf(emptyList()) else PairingRepository.observeMyPairs(u)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val feed: StateFlow<List<Item>> = combine(uid, pairId) { u, p -> if (u != null) p else null }
+        .flatMapLatest { p -> if (p == null) flowOf(emptyList()) else ItemsRepository.observeFeed(p) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val photo: StateFlow<Item?> = combine(uid, pairId) { u, p -> if (u != null) p else null }
+        .flatMapLatest { p -> if (p == null) flowOf(null) else ItemsRepository.observePhoto(p) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        start()
+        // React to pairing changes coming from the server.
+        viewModelScope.launch {
+            combine(uid, myPairs, pairId) { u, pairs, p -> Triple(u, pairs, p) }.collect { (u, pairs, p) ->
+                if (u == null) return@collect
+                val active = pairs.firstOrNull { it.status == "active" }
+                if (p == null && active != null) {
+                    PairingRepository.onPaired(prefs, u, active)
+                    myCode.value = null
+                    pairId.value = active.id
+                    Jobs.refreshWidgetNow(ctx)
+                } else if (p != null && pairs.any { it.id == p && it.status == "unlinked" }) {
+                    // The other person unlinked.
+                    leavePair()
+                    toast.value = "You've been unlinked. Pair again with a new code."
+                }
+            }
+        }
+        // Make sure we have a code to show whenever we're not paired.
+        viewModelScope.launch {
+            combine(uid, pairId) { u, p -> u to p }.collect { (u, p) ->
+                if (u != null && p == null && nickname.value != null) ensureCode(u)
+            }
+        }
+    }
+
+    fun start() = viewModelScope.launch {
+        try {
+            startError.value = null
+            uid.value = AuthRepository.ensureSignedIn()
+            launch { runCatching { PushTokens.register() }.onFailure { Log.w(TAG, "FCM token", it) } }
+        } catch (e: Exception) {
+            startError.value = "Couldn't connect. Check your internet and try again.\n(${e.message})"
+        }
+    }
+
+    private suspend fun ensureCode(u: String) {
+        try {
+            myCode.value = PairingRepository.ensureMyCode(prefs, u)
+        } catch (e: Exception) {
+            toast.value = e.friendly()
+        }
+    }
+
+    fun setNickname(name: String) {
+        val n = name.trim().take(12)
+        if (n.isEmpty()) return
+        prefs.nickname = n
+        nickname.value = n
+        val u = uid.value ?: return
+        val p = pairId.value
+        viewModelScope.launch {
+            if (p != null) runCatching { PairingRepository.rename(p, u, n) }
+            else ensureCode(u)
+        }
+    }
+
+    fun submitPartnerCode(code: String) {
+        val u = uid.value ?: return
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                val status = PairingRepository.enterPartnerCode(prefs, u, code)
+                toast.value = if (status == "active") "Linked! 💞" else "Almost! Now enter your code on their phone."
+            } catch (e: Exception) {
+                toast.value = e.friendly()
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    fun unlink() {
+        val p = pairId.value ?: return
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                PairingRepository.unlink(p)
+                Jobs.notifyPartner(ctx, p)
+                leavePair()
+                toast.value = "Unlinked. Here's your new code."
+            } catch (e: Exception) {
+                toast.value = e.friendly()
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    private fun leavePair() {
+        prefs.clearPair()
+        pairId.value = null
+        WidgetCache.clear(ctx)
+        Jobs.refreshWidgetNow(ctx)
+    }
+
+    // ---- Posting ----
+
+    private inline fun posting(block: (pairId: String, uid: String, name: String) -> Unit) {
+        val p = pairId.value ?: return
+        val u = uid.value ?: return
+        block(p, u, nickname.value ?: "?")
+        Jobs.afterLocalChange(ctx, p)
+    }
+
+    fun postNote(text: String) {
+        if (text.isBlank()) return
+        posting { p, u, n -> ItemsRepository.addNote(p, u, n, text.take(500)) }
+        toast.value = "Note posted 💌"
+    }
+
+    fun postDoodle(png: ByteArray) {
+        posting { p, u, n -> ItemsRepository.addDoodle(p, u, n, png) }
+        toast.value = "Doodle posted 🎨"
+    }
+
+    fun postPhoto(uri: Uri) = viewModelScope.launch {
+        busy.value = true
+        try {
+            val bytes = withContext(Dispatchers.Default) { ImageUtils.compressPhoto(ctx, uri) }
+            posting { p, u, n -> ItemsRepository.addPhoto(p, u, n, bytes) }
+            toast.value = "Photo posted 📷 It will disappear in 24 hours."
+        } catch (e: Exception) {
+            toast.value = e.friendly()
+        } finally {
+            busy.value = false
+        }
+    }
+
+    fun delete(item: Item) {
+        val p = pairId.value ?: return
+        ItemsRepository.delete(p, item.id)
+        Jobs.afterLocalChange(ctx, p)
+    }
+
+    private fun Exception.friendly() =
+        if (this is FriendlyException) message ?: "Something went wrong" else "Something went wrong: ${message ?: this}"
+
+    companion object { private const val TAG = "AppViewModel" }
+}
