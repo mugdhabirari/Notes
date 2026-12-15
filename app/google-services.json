@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "282825234319",
+    "project_id": "our-secret-notes-825c",
+    "storage_bucket": "our-secret-notes-825c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:282825234319:android:89232c3a0fd84e683b9dfa",
+        "android_client_info": {
+          "package_name": "com.oursecretnotes.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDFmHMotxyqsH0dLWjyNK5WUO4ZLs8Ve9k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
