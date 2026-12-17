@@ -1,50 +1,54 @@
-# 💌 Our secret notes
+# our secret notes 💌
 
-A private Android app with a home screen widget that two people share: a photo of the day (gone after 24 hours) plus notes and doodles. No accounts and no sign-in. Two phones pair with 6-character codes.
+a tiny private app for two phones. there's a widget on the home screen with a photo of the day in the corner (it disappears after 24 hours) and our notes and doodles underneath. when one of us posts something, it shows up on the other person's widget a few seconds later.
 
-**Runs completely free:** Firebase free (Spark) plan and a free Cloudflare Worker. No credit card.
+no accounts, no emails, no passwords. each phone gets a 6-character code, we type each other's codes, and that's it: linked. nobody else can see anything.
 
-## Start here
+## what it does
 
-**Easiest (no Android Studio):** **[docs/NO-COMPUTER.md](docs/NO-COMPUTER.md)**. GitHub builds the APK for you; you download it under **Releases**.
+- 📷 **photo of the day**: snap one or pick from the gallery. it's gone after 24h
+- ✏️ **notes**: little typed messages
+- 🎨 **doodles**: draw with your finger, a few colors, eraser, undo
+- 🏠 **widget**: about half the screen, resizable, cute on light and dark wallpapers
+- ⚡ **instant**: updates on both phones in seconds (wifi or data)
+- 📴 **offline-friendly**: shows the last saved stuff and catches up when back online
 
-Or build it yourself:
-1. **[docs/SETUP.md](docs/SETUP.md)**: step-by-step setup (Android Studio, Firebase, Cloudflare, APK).
-2. **[docs/TESTING.md](docs/TESTING.md)**: a checklist to test each phase on both phones.
+tap the widget to open the app and post something.
 
-## Phases
+## getting it on your phone
 
-| Phase | What | Status |
-|---|---|---|
-| 1 | Project + Firebase setup | ✅ built, ready to test |
-| 2 | 6-character codes and pairing (+ unlink / re-pair) | ✅ built, ready to test |
-| 3 | Typed notes (works offline) | ✅ built, ready to test |
-| 4 | Doodle canvas (colors, eraser, undo, clear) | ✅ built, ready to test |
-| 5 | Photo of the day, gone after 24h | ✅ built, ready to test |
-| 6 | Home screen widget (4×3, resizable, light/dark) | ✅ built, ready to test |
-| 7 | Instant updates: FCM sent by a free Cloudflare Worker | ✅ built and tested (Worker) |
-| 8 | Security rules + APK install guide | ✅ rules tested (15 emulator tests) |
+the easy way, no computer needed: grab the latest `our-secret-notes.apk` from [releases](../../releases), open it on your phone, and install. github builds a fresh one every time the code changes.
 
-## What's where
+full walkthroughs:
+- [docs/NO-COMPUTER.md](docs/NO-COMPUTER.md): browser-only setup (firebase, install, instant updates)
+- [docs/SETUP.md](docs/SETUP.md): if you want to build it yourself in android studio
+- [docs/TESTING.md](docs/TESTING.md): checklist to make sure everything works
 
-| Folder / file | What it is |
+## how it works (the short version)
+
+```
+my phone ──┐                         ┌── your phone
+           ├─► firebase (database) ◄─┤   notes, doodles, photos
+           └─► cloudflare worker ────┘   "new post!" → pings the other phone
+                                          → widget refreshes
+```
+
+- **firebase** stores everything and gives each phone a private id behind the scenes
+- **security rules** make sure only our two linked phones can read or post
+- **a cloudflare worker** sends the "hey, something new" ping so the widget updates right away
+- all on free plans. no credit card 🙌
+
+## what's in here
+
+| folder | what |
 |---|---|
-| `app/` | The Android app (Kotlin, Jetpack Compose, Glance widget) |
-| `firestore.rules` | Security rules: paste into Firebase console → Firestore → Rules |
-| `worker/` | Cloudflare Worker: sends the instant push and deletes expired photos hourly |
-| `tests/rules/` | Automated tests for the security rules (Firebase emulator) |
-| `gradle.properties` | Put your Worker's address here (`ourSecretNotesWorkerUrl=`) |
+| `app/` | the android app (kotlin, jetpack compose, glance for the widget) |
+| `firestore.rules` | the security rules |
+| `worker/` | the cloudflare worker (instant pings + deleting old photos) |
+| `tests/rules/` | tests that make sure strangers can't get in |
 
-## How it fits together
+the firebase admin key only lives as a secret in cloudflare. it's never in this repo or in the app.
 
-```
-Phone A ──┐                         ┌── Phone B
-          ├─► Firestore (free) ◄────┤     notes, doodles, photos (compressed)
-          │                         │
-          └─► Cloudflare Worker ────┘     "I posted!" → sends a push (FCM) to the other phone
-              (free, holds the                  → its widget refreshes in seconds
-               Firebase admin key
-               as a secret)
-```
+---
 
-**Security:** the Firebase service account (admin) key exists **only** as a Cloudflare Worker secret. It is never in this repository and never inside the app.
+made with 💕 (and a lot of help from claude)
