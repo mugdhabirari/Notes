@@ -51,4 +51,4 @@ the firebase admin key only lives as a secret in cloudflare. it's never in this 
 
 ---
 
-made with 💕 (and a lot of help from claude)
+made with 💕
