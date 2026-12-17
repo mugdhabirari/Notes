@@ -16,7 +16,6 @@ import com.oursecretnotes.app.data.Item
 import com.oursecretnotes.app.data.ItemsRepository
 import com.oursecretnotes.app.data.Prefs
 import com.oursecretnotes.app.widget.OurWidget
-import com.oursecretnotes.app.widget.WDoodle
 import com.oursecretnotes.app.widget.WNote
 import com.oursecretnotes.app.widget.WPhoto
 import com.oursecretnotes.app.widget.WidgetCache
@@ -65,9 +64,10 @@ class WidgetSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val items = ItemsRepository.items(pairId)
         val recent = items.orderBy("createdAt", Query.Direction.DESCENDING).limit(20).get().await()
             .documents.mapNotNull { Item.from(it) }
-        val photo = items.whereGreaterThan("expiresAt", Timestamp.now())
-            .orderBy("expiresAt", Query.Direction.DESCENDING).limit(1).get().await()
-            .documents.firstNotNullOfOrNull { Item.from(it) }
+        // Only photos have "expiresAt", so this lists the photos still inside their 24 hours.
+        val photos = items.whereGreaterThan("expiresAt", Timestamp.now())
+            .orderBy("expiresAt", Query.Direction.DESCENDING).limit(20).get().await()
+            .documents.mapNotNull { Item.from(it) }.filter { !it.isExpired }
 
         val dir = WidgetCache.dir(ctx)
         val keep = mutableSetOf<String>()
@@ -84,24 +84,37 @@ class WidgetSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
             return name
         }
 
-        val notes = recent.filter { (it.type == "note" && !it.text.isNullOrBlank()) || it.type == "voice" }.take(5).map {
-            if (it.type == "voice") {
-                WNote("", it.authorName, it.createdAt.time, it.authorUid == uid, it.id, it.durationMs ?: 0, it.wave)
-            } else {
-                WNote(it.text!!, it.authorName, it.createdAt.time, it.authorUid == uid, it.id)
+        // The newest 3 notes, voice notes or doodles.
+        val notes = recent.filter { (it.type == "note" && !it.text.isNullOrBlank()) || it.type == "voice" || it.type == "doodle" }
+            .take(3).mapNotNull {
+                val mine = it.authorUid == uid
+                when (it.type) {
+                    "voice" -> WNote("", it.authorName, it.createdAt.time, mine, it.id, it.durationMs ?: 0, it.wave)
+                    "doodle" -> saveImage(it, 240, "d_")?.let { f -> WNote("", it.authorName, it.createdAt.time, mine, it.id, doodle = f) }
+                    else -> WNote(it.text!!, it.authorName, it.createdAt.time, mine, it.id)
+                }
             }
-        }
-        val doodles = recent.filter { it.type == "doodle" }.take(3).mapNotNull { d ->
-            saveImage(d, 360, "d_")?.let { WDoodle(it, d.authorName, d.createdAt.time, d.authorUid == uid) }
-        }
-        val wPhoto = photo?.takeIf { !it.isExpired }?.let { p ->
-            saveImage(p, 600, "p_")?.let { WPhoto(it, p.authorName, p.createdAt.time, p.expiresAt!!.time) }
-        }
 
-        WidgetCache.save(ctx, WidgetState(paired = true, notes = notes, doodles = doodles, photo = wPhoto))
+        fun widgetPhoto(p: Item?) = p?.let {
+            saveImage(it, 600, "p_")?.let { f -> WPhoto(f, it.authorName, it.createdAt.time, it.expiresAt!!.time) }
+        }
+        val myPhoto = widgetPhoto(photos.firstOrNull { it.authorUid == uid })
+        val theirPhoto = widgetPhoto(photos.firstOrNull { it.authorUid != uid })
+
+        @Suppress("UNCHECKED_CAST")
+        val names = (pair?.get("names") as? Map<String, Any?>).orEmpty()
+        val theirName = names.entries.firstOrNull { it.key != uid }?.value as? String ?: ""
+
+        WidgetCache.save(
+            ctx,
+            WidgetState(
+                paired = true, notes = notes, myPhoto = myPhoto, theirPhoto = theirPhoto,
+                myName = prefs.nickname ?: "", theirName = theirName,
+            ),
+        )
         WidgetCache.cleanup(ctx, keep)
-        wPhoto?.let { Jobs.refreshWidgetAt(ctx, it.expiresAt) }
-        // Photos older than 24 hours leave the widget but are kept in the app's Memories.
+        // Redraw when the next photo hits 24h, so it leaves the widget on time (it stays in Memories).
+        listOfNotNull(myPhoto, theirPhoto).minOfOrNull { it.expiresAt }?.let { Jobs.refreshWidgetAt(ctx, it) }
     }
 
     companion object { private const val TAG = "WidgetSync" }

@@ -3,16 +3,20 @@ package com.oursecretnotes.app.widget
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
@@ -20,10 +24,10 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
-import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -36,30 +40,29 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.material3.ColorProviders
+import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import com.oursecretnotes.app.MainActivity
-import java.io.File
-import java.util.Date
 import com.oursecretnotes.app.data.formatDuration
-import com.oursecretnotes.app.data.relativeTime
+import com.oursecretnotes.app.ui.theme.DarkColors
+import com.oursecretnotes.app.ui.theme.LightColors
+import java.io.File
 
 /** Extra put on the "open app" intent when a voice bubble is tapped: which voice note to play. */
 val PlayVoiceKey = ActionParameters.Key<String>("play_voice")
+/** Extra put on the "open app" intent by the widget's buttons: "voice", "note" or "photo". */
+val OpenKey = ActionParameters.Key<String>("open")
 
-/** Soft pastel colors with a light and a dark version (follows the phone's dark theme). */
-private object WColors {
-    val card = ColorProvider(day = Color(0xF2FFF8F3), night = Color(0xF22B2532))
-    val text = ColorProvider(day = Color(0xFF4A3F45), night = Color(0xFFF2E9EE))
-    val soft = ColorProvider(day = Color(0xFF8C7A84), night = Color(0xFFC9BAC3))
-    val mine = ColorProvider(day = Color(0xFFFBE0E6), night = Color(0xFF5A3F4A))
-    val theirs = ColorProvider(day = Color(0xFFEAE2F8), night = Color(0xFF453B5C))
-    val empty = ColorProvider(day = Color(0xFFFFE9DC), night = Color(0xFF3B3343))
-    val pill = ColorProvider(day = Color(0xCCFFF8F3), night = Color(0xCC1F1B24))
-    val play = ColorProvider(day = Color(0xFFE88AA0), night = Color(0xFFF6C6D0))
-    val onPlay = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF4A3F45))
-}
+/** The Pixel's own fonts (the ones the clock and home screen use). Other phones fall back to their normal font. */
+private val TitleFont = FontFamily("google-sans")
+private val BodyFont = FontFamily("google-sans-text")
+
+/** Pastel colors for phones older than Android 12. Newer phones use the wallpaper's colors instead. */
+private val PastelColors = ColorProviders(light = LightColors, dark = DarkColors)
 
 class OurWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
@@ -68,12 +71,20 @@ class OurWidget : GlanceAppWidget() {
         val state = WidgetCache.load(context)
         val dir = WidgetCache.dir(context)
         val now = System.currentTimeMillis()
-        val photo = state.photo?.takeIf { it.expiresAt > now }
-        val photoBmp = photo?.let { decode(File(dir, it.file)) }
-        val doodleBmps = state.doodles.mapNotNull { d -> decode(File(dir, d.file))?.let { d to it } }
+        val mine = state.myPhoto?.takeIf { it.expiresAt > now }
+        val theirs = state.theirPhoto?.takeIf { it.expiresAt > now }
+        val pics = Pics(
+            mine = mine?.let { decode(File(dir, it.file)) },
+            theirs = theirs?.let { decode(File(dir, it.file)) },
+            doodles = state.notes.mapNotNull { n -> n.doodle?.let { f -> decode(File(dir, f))?.let { n.id to it } } }.toMap(),
+            waves = state.notes.filter { it.voiceMs != null }.associate { it.id to waveBitmap(it.wave) },
+        )
 
         provideContent {
-            WidgetContent(state, photo, photoBmp, doodleBmps, now)
+            // Android 12+: GlanceTheme's own colors come from the wallpaper (Material You) and follow light/dark mode.
+            GlanceTheme(colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) GlanceTheme.colors else PastelColors) {
+                WidgetContent(state, mine, theirs, pics, now)
+            }
         }
     }
 
@@ -84,178 +95,185 @@ class OurWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = OurWidget()
 }
 
+private class Pics(val mine: Bitmap?, val theirs: Bitmap?, val doodles: Map<String, Bitmap>, val waves: Map<String, Bitmap>)
+
+private fun open(what: String): Action = actionStartActivity<MainActivity>(actionParametersOf(OpenKey to what))
+
+private fun style(color: ColorProvider, size: TextUnit, weight: FontWeight = FontWeight.Normal, title: Boolean = false) =
+    TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = if (title) TitleFont else BodyFont)
+
 @Composable
-private fun WidgetContent(
-    state: WidgetState,
-    photo: WPhoto?,
-    photoBmp: Bitmap?,
-    doodles: List<Pair<WDoodle, Bitmap>>,
-    now: Long,
-) {
+private fun WidgetContent(state: WidgetState, mine: WPhoto?, theirs: WPhoto?, pics: Pics, now: Long) {
+    val c = GlanceTheme.colors
     val size = LocalSize.current
     val pad = 12.dp
+    val gap = 8.dp
     val innerW = size.width - pad * 2
     val innerH = size.height - pad * 2
 
     Box(
-        GlanceModifier.fillMaxSize().cornerRadius(28.dp).background(WColors.card)
-            .clickable(actionStartActivity<MainActivity>()).padding(pad)
+        GlanceModifier.fillMaxSize().appWidgetBackground()
+            .cornerRadius(android.R.dimen.system_app_widget_background_radius)
+            .background(c.widgetBackground)
+            .clickable(actionStartActivity<MainActivity>())
+            .padding(pad)
     ) {
         if (!state.paired) {
             Centered("💌", "Tap to pair with your person")
             return@Box
         }
-        if (state.notes.isEmpty() && doodles.isEmpty() && photoBmp == null) {
-            Centered("✏️", "Tap to leave the first note")
-            return@Box
-        }
 
-        val gap = 8.dp
-        val doodleRowH: Dp = if (doodles.isEmpty()) 0.dp
-            else minOf(innerH * 0.40f, (innerW - gap * 2) / 3)
-        val topH = innerH - doodleRowH - (if (doodles.isEmpty()) 0.dp else gap)
-        val photoSize = minOf(innerW * 0.44f, topH)
+        // Fit everything to the widget's size: header, photos, as many of the 3 notes as fit, buttons.
+        val headerH = 22.dp
+        val buttonsH = if (innerH > 200.dp) 40.dp else 34.dp
+        val photoH = minOf(maxOf(innerH * 0.32f, 64.dp), (innerW - gap) / 2 * 0.78f)
+        val left = innerH - headerH - photoH - buttonsH - gap * 3
+        val fit = ((left.value + 6f) / 50f).toInt().coerceIn(0, 3)
 
         Column(GlanceModifier.fillMaxSize()) {
-            Row(GlanceModifier.fillMaxWidth().height(topH)) {
-                // Notes on the left
-                Column(GlanceModifier.defaultWeight().height(topH)) {
-                    Text(
-                        "💌 our secret notes",
-                        style = TextStyle(color = WColors.soft, fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                        maxLines = 1,
-                    )
-                    Spacer(GlanceModifier.height(6.dp))
-                    val fit = ((topH.value - 22f) / 52f).toInt().coerceIn(1, 4)
-                    if (state.notes.isEmpty()) {
-                        Text("No notes yet ✏️", style = TextStyle(color = WColors.soft, fontSize = 13.sp))
-                    }
-                    state.notes.take(fit).forEach { n ->
-                        NoteBubble(n, now)
-                        Spacer(GlanceModifier.height(5.dp))
-                    }
+            // Header
+            Row(GlanceModifier.fillMaxWidth().height(headerH), verticalAlignment = Alignment.CenterVertically) {
+                Text("💌 our secret notes", style = style(c.primary, 14.sp, FontWeight.Bold, title = true), maxLines = 1,
+                    modifier = GlanceModifier.defaultWeight())
+                if (state.theirName.isNotBlank()) {
+                    Text("${state.theirName} 💞", style = style(c.onSurfaceVariant, 11.sp, FontWeight.Medium), maxLines = 1)
                 }
-                Spacer(GlanceModifier.width(gap))
-                // Photo of the day, top right
-                PhotoBox(photo, photoBmp, photoSize, now)
             }
-            if (doodles.isNotEmpty()) {
-                Spacer(GlanceModifier.height(gap))
-                Row(GlanceModifier.fillMaxWidth().height(doodleRowH)) {
-                    doodles.forEachIndexed { i, (d, bmp) ->
-                        if (i > 0) Spacer(GlanceModifier.width(gap))
-                        Box(
-                            GlanceModifier.size(doodleRowH).cornerRadius(16.dp).background(WColors.empty),
-                            contentAlignment = Alignment.BottomStart,
-                        ) {
-                            Image(
-                                ImageProvider(bmp), contentDescription = "Doodle by ${d.author}",
-                                modifier = GlanceModifier.fillMaxSize().cornerRadius(16.dp),
-                                contentScale = ContentScale.Crop,
-                            )
-                            Pill("${d.author} · ${relativeTime(Date(d.at), now)}")
-                        }
+            Spacer(GlanceModifier.height(gap))
+
+            // Photos: yours and theirs
+            Row(GlanceModifier.fillMaxWidth().height(photoH)) {
+                val w = (innerW - gap) / 2
+                PhotoTile(mine, pics.mine, if (state.myName.isBlank()) "you" else state.myName, mine = true, w, photoH, now)
+                Spacer(GlanceModifier.width(gap))
+                PhotoTile(theirs, pics.theirs, state.theirName.ifBlank { "them" }, mine = false, w, photoH, now)
+            }
+            Spacer(GlanceModifier.height(gap))
+
+            // The newest notes
+            Column(GlanceModifier.fillMaxWidth().defaultWeight()) {
+                if (state.notes.isEmpty() && fit > 0) {
+                    Text("No notes yet. Leave the first one ✏️", style = style(c.onSurfaceVariant, 13.sp))
+                }
+                state.notes.take(fit).forEachIndexed { i, n ->
+                    if (i > 0) Spacer(GlanceModifier.height(6.dp))
+                    when {
+                        n.voiceMs != null -> VoiceBubble(n, pics.waves[n.id] ?: waveBitmap(emptyList()), now)
+                        n.doodle != null -> DoodleBubble(n, pics.doodles[n.id], now)
+                        else -> NoteBubble(n, now)
                     }
                 }
+            }
+            Spacer(GlanceModifier.height(gap))
+
+            // Buttons
+            Row(GlanceModifier.fillMaxWidth().height(buttonsH)) {
+                Pill("🎤  Record", c.primary, c.onPrimary, open("voice"), buttonsH)
+                Spacer(GlanceModifier.width(gap))
+                Pill("✏️  Note", c.secondaryContainer, c.onSecondaryContainer, open("note"), buttonsH)
             }
         }
     }
 }
 
 @Composable
-private fun NoteBubble(n: WNote, now: Long) {
-    if (n.voiceMs != null) { VoiceBubble(n, now); return }
-    Column(
-        GlanceModifier.fillMaxWidth().cornerRadius(14.dp)
-            .background(if (n.mine) WColors.mine else WColors.theirs)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-    ) {
-        Text(n.text, style = TextStyle(color = WColors.text, fontSize = 13.sp), maxLines = 2)
-        Text(
-            "${n.author} · ${relativeTime(Date(n.at), now)}",
-            style = TextStyle(color = WColors.soft, fontSize = 10.sp), maxLines = 1,
-        )
+private fun Bubble(n: WNote, onClick: Action? = null, content: @Composable () -> Unit) {
+    val c = GlanceTheme.colors
+    var m = GlanceModifier.fillMaxWidth().cornerRadius(16.dp)
+        .background(if (n.mine) c.primaryContainer else c.tertiaryContainer)
+    if (onClick != null) m = m.clickable(onClick)
+    Box(m.padding(horizontal = 11.dp, vertical = 6.dp)) { content() }
+}
+
+@Composable
+private fun onBubble(mine: Boolean) = if (mine) GlanceTheme.colors.onPrimaryContainer else GlanceTheme.colors.onTertiaryContainer
+
+@Composable
+private fun NoteBubble(n: WNote, now: Long) = Bubble(n) {
+    Column {
+        Text(n.text, style = style(onBubble(n.mine), 13.sp), maxLines = 1)
+        Text(byline(n, now), style = style(onBubble(n.mine), 10.sp), maxLines = 1)
     }
 }
 
 /** 🎤 bubble: tapping it opens the app and plays this voice note. */
 @Composable
-private fun VoiceBubble(n: WNote, now: Long) {
-    Row(
-        GlanceModifier.fillMaxWidth().cornerRadius(14.dp)
-            .background(if (n.mine) WColors.mine else WColors.theirs)
-            .clickable(actionStartActivity<MainActivity>(actionParametersOf(PlayVoiceKey to n.id)))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            GlanceModifier.size(24.dp).cornerRadius(12.dp).background(WColors.play),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("▶", style = TextStyle(color = WColors.onPlay, fontSize = 10.sp))
-        }
-        Spacer(GlanceModifier.width(7.dp))
-        Column(GlanceModifier.defaultWeight()) {
-            Image(
-                ImageProvider(waveBitmap(n.wave)), contentDescription = null,
-                modifier = GlanceModifier.height(14.dp).width(70.dp),
-                contentScale = ContentScale.Fit,
-            )
-            Text(
-                "🎤 ${n.author} · ${formatDuration(n.voiceMs ?: 0)} · ${relativeTime(Date(n.at), now)}",
-                style = TextStyle(color = WColors.soft, fontSize = 10.sp), maxLines = 1,
-            )
+private fun VoiceBubble(n: WNote, wave: Bitmap, now: Long) =
+    Bubble(n, actionStartActivity<MainActivity>(actionParametersOf(PlayVoiceKey to n.id))) {
+        val c = GlanceTheme.colors
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(GlanceModifier.size(26.dp).cornerRadius(13.dp).background(c.primary), contentAlignment = Alignment.Center) {
+                Text("▶", style = style(c.onPrimary, 11.sp))
+            }
+            Spacer(GlanceModifier.width(8.dp))
+            Column(GlanceModifier.defaultWeight()) {
+                Image(
+                    ImageProvider(wave), contentDescription = null,
+                    modifier = GlanceModifier.height(12.dp).width(90.dp),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(onBubble(n.mine)),
+                )
+                Text("${formatDuration(n.voiceMs ?: 0)} · ${byline(n, now)}", style = style(onBubble(n.mine), 10.sp), maxLines = 1)
+            }
         }
     }
-}
 
-/** Draws the little lavender loudness bars of a voice note. */
-private fun waveBitmap(wave: List<Int>): Bitmap {
-    val bars = if (wave.isEmpty()) listOf(3, 5, 7, 4, 6, 8, 5, 3, 6, 4, 7, 5, 3, 5, 4, 2) else wave.take(24)
-    val barW = 6f; val gap = 4f; val h = 42f
-    val bmp = Bitmap.createBitmap(((barW + gap) * bars.size).toInt().coerceAtLeast(1), h.toInt(), Bitmap.Config.ARGB_8888)
-    val c = android.graphics.Canvas(bmp)
-    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9B87C9.toInt() }
-    bars.forEachIndexed { i, v ->
-        val bh = (h * (0.2f + 0.8f * v.coerceIn(0, 9) / 9f))
-        val x = i * (barW + gap)
-        c.drawRoundRect(x, (h - bh) / 2, x + barW, (h + bh) / 2, 3f, 3f, paint)
+@Composable
+private fun DoodleBubble(n: WNote, bmp: Bitmap?, now: Long) = Bubble(n) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (bmp != null) {
+            Image(
+                ImageProvider(bmp), contentDescription = "Doodle by ${n.author}",
+                modifier = GlanceModifier.size(30.dp).cornerRadius(8.dp),
+                contentScale = ContentScale.Crop,
+            )
+            Spacer(GlanceModifier.width(8.dp))
+        }
+        Column {
+            Text("🎨 a doodle", style = style(onBubble(n.mine), 13.sp), maxLines = 1)
+            Text(byline(n, now), style = style(onBubble(n.mine), 10.sp), maxLines = 1)
+        }
     }
-    return bmp
 }
 
 @Composable
-private fun PhotoBox(photo: WPhoto?, bmp: Bitmap?, side: Dp, now: Long) {
-    Box(
-        GlanceModifier.size(side).cornerRadius(22.dp).background(WColors.empty),
-        contentAlignment = if (bmp != null) Alignment.BottomStart else Alignment.Center,
-    ) {
+private fun PhotoTile(photo: WPhoto?, bmp: Bitmap?, who: String, mine: Boolean, w: Dp, h: Dp, now: Long) {
+    val c = GlanceTheme.colors
+    var m = GlanceModifier.width(w).height(h).cornerRadius(20.dp).background(c.surfaceVariant)
+    if (mine && bmp == null) m = m.clickable(open("photo"))
+    Box(m, contentAlignment = if (bmp != null) Alignment.BottomStart else Alignment.Center) {
         if (photo != null && bmp != null) {
             Image(
-                ImageProvider(bmp), contentDescription = "Photo of the day by ${photo.author}",
-                modifier = GlanceModifier.fillMaxSize().cornerRadius(22.dp),
+                ImageProvider(bmp), contentDescription = "Photo by ${photo.author}",
+                modifier = GlanceModifier.fillMaxSize().cornerRadius(20.dp),
                 contentScale = ContentScale.Crop,
             )
-            Pill("${photo.author} · ${relativeTime(Date(photo.at), now)}")
+            Box(GlanceModifier.padding(6.dp)) {
+                Text(
+                    "${photo.author} · ${ago(photo.at, now)}",
+                    modifier = GlanceModifier.cornerRadius(10.dp).background(c.surface).padding(horizontal = 7.dp, vertical = 2.dp),
+                    style = style(c.onSurface, 10.sp, FontWeight.Medium), maxLines = 1,
+                )
+            }
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("📷", style = TextStyle(fontSize = 22.sp))
-                Text("no photo today", style = TextStyle(color = WColors.soft, fontSize = 11.sp))
+                Text("📷", style = TextStyle(fontSize = 20.sp))
+                Text(
+                    if (mine) "add your photo" else "nothing from $who yet",
+                    style = style(c.onSurfaceVariant, 10.sp), maxLines = 1,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Pill(label: String) {
-    Box(GlanceModifier.padding(6.dp)) {
-        Text(
-            label,
-            modifier = GlanceModifier.cornerRadius(10.dp).background(WColors.pill)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-            style = TextStyle(color = WColors.text, fontSize = 10.sp, fontWeight = FontWeight.Medium),
-            maxLines = 1,
-        )
+private fun androidx.glance.layout.RowScope.Pill(label: String, bg: ColorProvider, fg: ColorProvider, onClick: Action, h: Dp) {
+    Box(
+        GlanceModifier.defaultWeight().height(h).cornerRadius(h / 2).background(bg).clickable(onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = style(fg, 13.sp, FontWeight.Bold, title = true), maxLines = 1)
     }
 }
 
@@ -268,6 +286,34 @@ private fun Centered(emoji: String, label: String) {
     ) {
         Text(emoji, style = TextStyle(fontSize = 30.sp))
         Spacer(GlanceModifier.height(6.dp))
-        Text(label, style = TextStyle(color = WColors.text, fontSize = 15.sp, fontWeight = FontWeight.Medium))
+        Text(label, style = style(GlanceTheme.colors.onSurface, 15.sp, FontWeight.Medium, title = true))
     }
+}
+
+/** "2h" style, short enough for the widget. */
+private fun ago(at: Long, now: Long): String {
+    val mins = (now - at).coerceAtLeast(0) / 60_000
+    return when {
+        mins < 1 -> "now"
+        mins < 60 -> "${mins}m"
+        mins < 60 * 24 -> "${mins / 60}h"
+        else -> "${mins / (60 * 24)}d"
+    }
+}
+
+private fun byline(n: WNote, now: Long) = "${n.author} · ${ago(n.at, now)}"
+
+/** A voice note's loudness bars, drawn white so the widget can tint them to match the wallpaper colors. */
+private fun waveBitmap(wave: List<Int>): Bitmap {
+    val bars = wave.take(24).ifEmpty { listOf(3, 5, 7, 4, 6, 8, 5, 3, 6, 4, 7, 5, 3, 5, 4, 6) }
+    val barW = 6f; val gap = 4f; val h = 36f
+    val bmp = Bitmap.createBitmap(((barW + gap) * bars.size).toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+    bars.forEachIndexed { i, v ->
+        val bh = h * (0.2f + 0.8f * v.coerceIn(0, 9) / 9f)
+        val x = i * (barW + gap)
+        canvas.drawRoundRect(x, (h - bh) / 2, x + barW, (h + bh) / 2, 3f, 3f, paint)
+    }
+    return bmp
 }

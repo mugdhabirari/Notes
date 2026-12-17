@@ -6,6 +6,9 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.oursecretnotes.app.data.AuthRepository
+import com.oursecretnotes.app.data.Backup
+import com.oursecretnotes.app.data.countByType
+import com.oursecretnotes.app.data.fetchAll
 import com.oursecretnotes.app.data.FriendlyException
 import com.oursecretnotes.app.data.ImageUtils
 import com.oursecretnotes.app.data.Item
@@ -56,9 +59,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .flatMapLatest { p -> if (p == null) flowOf(emptyList()) else ItemsRepository.observeFeed(p) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val photo: StateFlow<Item?> = combine(uid, pairId) { u, p -> if (u != null) p else null }
-        .flatMapLatest { p -> if (p == null) flowOf(null) else ItemsRepository.observePhoto(p) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** Photos of the day still inside their 24 hours (the screen shows the newest from each of you). */
+    val todayPhotos: StateFlow<List<Item>> = combine(uid, pairId) { u, p -> if (u != null) p else null }
+        .flatMapLatest { p -> if (p == null) flowOf(emptyList()) else ItemsRepository.observeTodayPhotos(p) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** How many notes/photos/doodles/voice notes are stored, for the storage meter in Settings. */
+    val storageCounts = MutableStateFlow<Map<String, Long>?>(null)
 
     /** How many memories to load; grows by 30 as you scroll down. */
     val memoriesLimit = MutableStateFlow(30L)
@@ -75,7 +82,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         start()
         // While the app is open (even in the background), refresh the widget as soon as anything new arrives.
         viewModelScope.launch {
-            combine(feed, photo) { f, p -> f.map { it.id } + listOfNotNull(p?.id) }
+            combine(feed, todayPhotos) { f, p -> f.map { it.id } + p.map { it.id } }
                 .distinctUntilChanged()
                 .drop(1)
                 .debounce(1_500)
@@ -201,7 +208,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val bytes = withContext(Dispatchers.Default) { ImageUtils.compressPhoto(ctx, uri) }
             posting { p, u, n -> ItemsRepository.addPhoto(p, u, n, bytes) }
-            toast.value = "Photo posted 📷 It will disappear in 24 hours."
+            toast.value = "Photo posted 📷 On both widgets for 24 hours, then it's saved in Memories."
         } catch (e: Exception) {
             toast.value = e.friendly()
         } finally {
@@ -212,6 +219,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun postVoice(audio: ByteArray, durationMs: Long, wave: List<Int>) {
         posting { p, u, n -> ItemsRepository.addVoice(p, u, n, audio, durationMs, wave) }
         toast.value = "Voice note posted 🎤"
+    }
+
+    fun loadStorage() {
+        val p = pairId.value ?: return
+        viewModelScope.launch {
+            storageCounts.value = runCatching { ItemsRepository.countByType(p) }
+                .onFailure { Log.w(TAG, "Count failed", it) }.getOrNull()
+        }
+    }
+
+    /** 💾 Writes everything into the .zip file the person picked. */
+    fun backup(uri: Uri) {
+        val p = pairId.value ?: return
+        viewModelScope.launch {
+            busy.value = true
+            toast.value = "Saving your backup… 💾"
+            try {
+                val all = ItemsRepository.fetchAll(p)
+                val r = withContext(Dispatchers.IO) { Backup.write(ctx, uri, all) }
+                toast.value = "Backup saved 💾 ${r.items} memories, ${Backup.formatBytes(r.bytes)}"
+            } catch (e: Exception) {
+                toast.value = "Backup didn't work: ${e.message ?: e}"
+            } finally {
+                busy.value = false
+            }
+        }
     }
 
     fun delete(item: Item) {

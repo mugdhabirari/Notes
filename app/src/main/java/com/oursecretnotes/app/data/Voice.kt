@@ -118,3 +118,8 @@ object VoicePlayer {
 object PendingPlay {
     val itemId = MutableStateFlow<String?>(null)
 }
+
+/** Set when a widget button opened the app: "voice", "note" or "photo". The home screen opens that right away. */
+object PendingOpen {
+    val what = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+}

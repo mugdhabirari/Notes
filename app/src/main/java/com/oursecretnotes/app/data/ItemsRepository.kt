@@ -9,6 +9,7 @@ import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
 import java.util.Date
 
 /**
@@ -76,29 +77,39 @@ object ItemsRepository {
         awaitClose { reg.remove() }
     }
 
-    /** The current photo of the day (the newest one that hasn't expired), or null. */
-    fun observePhoto(pairId: String): Flow<Item?> = callbackFlow {
+    /** Photos of the day still inside their 24 hours, newest first (the app shows one from each of you). */
+    fun observeTodayPhotos(pairId: String): Flow<List<Item>> = callbackFlow {
         val reg = items(pairId)
             .whereGreaterThan("expiresAt", Timestamp.now())
-            .orderBy("expiresAt", Query.Direction.DESCENDING).limit(1)
+            .orderBy("expiresAt", Query.Direction.DESCENDING).limit(20)
             .addSnapshotListener { snap, err ->
                 if (err != null || snap == null) return@addSnapshotListener
-                trySend(snap.documents.firstNotNullOfOrNull { Item.from(it) })
+                trySend(snap.documents.mapNotNull { Item.from(it) })
             }
         awaitClose { reg.remove() }
     }
 }
 
 /**
- * Every photo ever posted (newest first): the "Memories" tab.
- * Only photos have an "expiresAt" field, so sorting by it lists exactly the photos,
- * without needing any extra database index. Loads [limit] at a time.
+ * Everything you've ever shared (photos, notes, doodles, voice notes), newest first: the "Memories" tab.
+ * Loads [limit] at a time.
  */
 fun ItemsRepository.observeMemories(pairId: String, limit: Long): Flow<List<Item>> = callbackFlow {
-    val reg = items(pairId).orderBy("expiresAt", Query.Direction.DESCENDING).limit(limit)
+    val reg = items(pairId).orderBy("createdAt", Query.Direction.DESCENDING).limit(limit)
         .addSnapshotListener { snap, err ->
             if (err != null || snap == null) return@addSnapshotListener
             trySend(snap.documents.mapNotNull { Item.from(it) })
         }
     awaitClose { reg.remove() }
 }
+
+/** How many of each kind you've shared, e.g. {"note": 312, "photo": 40}. Cheap: the server only sends the counts. */
+suspend fun ItemsRepository.countByType(pairId: String): Map<String, Long> =
+    listOf("note", "photo", "doodle", "voice").associateWith { type ->
+        items(pairId).whereEqualTo("type", type).count()
+            .get(com.google.firebase.firestore.AggregateSource.SERVER).await().count
+    }
+
+/** Every item, oldest first, for the backup. */
+suspend fun ItemsRepository.fetchAll(pairId: String): List<Item> =
+    items(pairId).orderBy("createdAt", Query.Direction.ASCENDING).get().await().documents.mapNotNull { Item.from(it) }
