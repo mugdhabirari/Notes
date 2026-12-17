@@ -14,6 +14,7 @@ import com.oursecretnotes.app.data.PairInfo
 import com.oursecretnotes.app.data.PairingRepository
 import com.oursecretnotes.app.data.Prefs
 import com.oursecretnotes.app.data.PushTokens
+import com.oursecretnotes.app.data.observeMemories
 import com.oursecretnotes.app.sync.Jobs
 import com.oursecretnotes.app.widget.WidgetCache
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -29,7 +34,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
     private val ctx get() = getApplication<Application>()
@@ -55,8 +60,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .flatMapLatest { p -> if (p == null) flowOf(null) else ItemsRepository.observePhoto(p) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** How many memories to load; grows by 30 as you scroll down. */
+    val memoriesLimit = MutableStateFlow(30L)
+
+    val memories: StateFlow<List<Item>> = combine(uid, pairId, memoriesLimit) { u, p, n -> if (u != null && p != null) p to n else null }
+        .flatMapLatest { pn -> if (pn == null) flowOf(emptyList()) else ItemsRepository.observeMemories(pn.first, pn.second) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun loadMoreMemories() {
+        if (memories.value.size >= memoriesLimit.value) memoriesLimit.value += 30
+    }
+
     init {
         start()
+        // While the app is open (even in the background), refresh the widget as soon as anything new arrives.
+        viewModelScope.launch {
+            combine(feed, photo) { f, p -> f.map { it.id } + listOfNotNull(p?.id) }
+                .distinctUntilChanged()
+                .drop(1)
+                .debounce(1_500)
+                .collect { Jobs.refreshWidgetNow(ctx) }
+        }
         // React to pairing changes coming from the server.
         viewModelScope.launch {
             combine(uid, myPairs, pairId) { u, pairs, p -> Triple(u, pairs, p) }.collect { (u, pairs, p) ->
@@ -183,6 +207,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } finally {
             busy.value = false
         }
+    }
+
+    fun postVoice(audio: ByteArray, durationMs: Long, wave: List<Int>) {
+        posting { p, u, n -> ItemsRepository.addVoice(p, u, n, audio, durationMs, wave) }
+        toast.value = "Voice note posted 🎤"
     }
 
     fun delete(item: Item) {

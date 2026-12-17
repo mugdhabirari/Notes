@@ -107,7 +107,7 @@ test('partner without push token yet → ok, nothing sent', async () => {
   assert.equal((await r.json() as any).sent, false);
 });
 
-test('hourly cleanup deletes expired photos and unlinked leftovers', async () => {
+test('hourly cleanup keeps photos (memories) and only clears unlinked pairs', async () => {
   const base = 'projects/demo-proj/databases/(default)/documents/pairs';
   const g = fakeGoogle({
     pairs: { [PAIR]: pairDoc('active'), 'cccUser_dddUser': pairDoc('unlinked') },
@@ -115,10 +115,9 @@ test('hourly cleanup deletes expired photos and unlinked leftovers', async () =>
     items: { [PAIR]: [`${base}/${PAIR}/items/oldPhoto`], 'cccUser_dddUser': [`${base}/cccUser_dddUser/items/n1`, `${base}/cccUser_dddUser/items/n2`] },
   });
   const n = await cleanup(env, deps(g.fetchFn, null));
-  assert.equal(n, 3);
-  const queries = g.calls.filter((c) => c.url.endsWith(':runQuery')).map((c) => JSON.parse(c.body!).structuredQuery);
-  assert.equal(queries[0].where.fieldFilter.field.fieldPath, 'expiresAt'); // active pair: only expired
-  assert.equal(queries[0].where.fieldFilter.value.timestampValue, '2026-12-13T12:00:00.000Z');
-  assert.equal(queries[1].where, undefined);                                // unlinked pair: everything
-  assert.equal(g.calls.filter((c) => c.method === 'DELETE').length, 3);
+  assert.equal(n, 2);
+  const queried = g.calls.filter((c) => c.url.endsWith(':runQuery')).map((c) => c.url);
+  assert.equal(queried.length, 1);
+  assert.ok(queried[0].includes('cccUser_dddUser'));          // active pair untouched
+  assert.ok(!g.calls.some((c) => c.method === 'DELETE' && c.url.includes(PAIR)));
 });

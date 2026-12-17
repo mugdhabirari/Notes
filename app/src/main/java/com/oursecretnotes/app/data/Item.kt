@@ -6,13 +6,17 @@ import java.util.Date
 /** One thing either of you posted: a note, a doodle or a photo. */
 data class Item(
     val id: String,
-    val type: String,          // "note", "doodle" or "photo"
+    val type: String,          // "note", "doodle", "photo" or "voice"
     val authorUid: String,
     val authorName: String,
     val text: String?,
     val image: ByteArray?,
     val createdAt: Date,
     val expiresAt: Date?,
+    val audio: ByteArray? = null,
+    val durationMs: Long? = null,
+    /** Little loudness bars (0-9) recorded with a voice note, for drawing its waveform. */
+    val wave: List<Int> = emptyList(),
 ) {
     val isExpired: Boolean get() = expiresAt != null && expiresAt.time <= System.currentTimeMillis()
 
@@ -34,6 +38,9 @@ data class Item(
                 image = d.getBlob("image")?.toBytes(),
                 createdAt = created,
                 expiresAt = d.getTimestamp("expiresAt")?.toDate(),
+                audio = d.getBlob("audio")?.toBytes(),
+                durationMs = d.getLong("durationMs"),
+                wave = (d.get("wave") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }.orEmpty(),
             )
         }
     }
@@ -52,3 +59,9 @@ fun relativeTime(time: Date, now: Long = System.currentTimeMillis()): String {
 
 /** "M · 2h ago" */
 fun byline(item: Item, now: Long = System.currentTimeMillis()) = "${item.authorName} · ${relativeTime(item.createdAt, now)}"
+
+/** "0:12" */
+fun formatDuration(ms: Long): String {
+    val total = (ms + 500) / 1000
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+}

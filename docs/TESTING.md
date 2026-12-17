@@ -38,7 +38,18 @@ Tick each box. If one fails, note which phase and box, and what you saw.
 - [ ] **📷 Photo → Take a photo** → take one → **Post 💌**. It shows at the top with "M · just now · 23h left".
 - [ ] **📷 Photo → From gallery** → choose one → **Post**. It replaces the previous one (newest wins).
 - [ ] Phone 2 sees the same photo.
-- [ ] (Next day) After 24 hours the photo is gone on both phones and the widget shows "📷 no photo today".
+- [ ] (Next day) After 24 hours the photo leaves the widget ("📷 no photo today") and shows up in **📸 Memories**.
+
+## Voice notes 🎤
+- [ ] Tap **🎤 Voice** → allow the microphone → tap 🎤, say something, tap ■. The timer counts up.
+- [ ] **▶ Listen** plays it back. **↺ Redo** starts over. **Post 💌** sends it.
+- [ ] Recording stops by itself at **1:00**.
+- [ ] The other phone sees a voice bubble with ▶ and its length; tapping ▶ plays it.
+- [ ] On the widget, the 🎤 bubble shows "M · 0:12 · just now". Tapping it opens the app and plays it.
+
+## Memories 📸
+- [ ] Tap **📸 Memories** at the top: every photo of the day is there, grouped by month, with "M · Dec 17".
+- [ ] Tap a photo: it opens big. Tap anywhere to close.
 
 ## Phase 6: The widget
 - [ ] Long-press the home screen → **Widgets** → **Our secret notes** → drag it on. Default size about 4×3.

@@ -179,6 +179,6 @@ Nothing. Two people posting all day use a tiny slice of the free limits:
 |---|---|---|
 | Firestore reads | 50,000 / day | a few hundred |
 | Firestore writes | 20,000 / day | a few dozen |
-| Firestore storage | 1 GB | photos are deleted after 24h; doodles ~50 KB each |
+| Firestore storage | 1 GB | photos ~250 KB, voice notes ~240 KB/min, doodles ~50 KB. Thousands fit |
 | Cloudflare Worker | 100,000 requests / day | a few dozen |
 | FCM pushes | unlimited | a few dozen |

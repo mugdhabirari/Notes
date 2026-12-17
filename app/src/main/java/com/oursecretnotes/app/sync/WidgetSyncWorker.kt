@@ -84,8 +84,12 @@ class WidgetSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
             return name
         }
 
-        val notes = recent.filter { it.type == "note" && !it.text.isNullOrBlank() }.take(5).map {
-            WNote(it.text!!, it.authorName, it.createdAt.time, it.authorUid == uid)
+        val notes = recent.filter { (it.type == "note" && !it.text.isNullOrBlank()) || it.type == "voice" }.take(5).map {
+            if (it.type == "voice") {
+                WNote("", it.authorName, it.createdAt.time, it.authorUid == uid, it.id, it.durationMs ?: 0, it.wave)
+            } else {
+                WNote(it.text!!, it.authorName, it.createdAt.time, it.authorUid == uid, it.id)
+            }
         }
         val doodles = recent.filter { it.type == "doodle" }.take(3).mapNotNull { d ->
             saveImage(d, 360, "d_")?.let { WDoodle(it, d.authorName, d.createdAt.time, d.authorUid == uid) }
@@ -97,12 +101,7 @@ class WidgetSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
         WidgetCache.save(ctx, WidgetState(paired = true, notes = notes, doodles = doodles, photo = wPhoto))
         WidgetCache.cleanup(ctx, keep)
         wPhoto?.let { Jobs.refreshWidgetAt(ctx, it.expiresAt) }
-
-        // Tidy up: delete photos that are past 24 hours (the Worker also does this hourly).
-        runCatching {
-            items.whereLessThan("expiresAt", Timestamp.now()).get().await()
-                .documents.forEach { it.reference.delete() }
-        }
+        // Photos older than 24 hours leave the widget but are kept in the app's Memories.
     }
 
     companion object { private const val TAG = "WidgetSync" }

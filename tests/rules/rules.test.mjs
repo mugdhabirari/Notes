@@ -193,3 +193,37 @@ test('items cannot be edited; members can delete', async () => {
   await assertFails(deleteDoc(doc(db(S), 'pairs', PAIR, 'items', ref.id)));
   await assertSucceeds(deleteDoc(doc(db(B), 'pairs', PAIR, 'items', ref.id)));
 });
+
+// ---------- voice notes ----------
+const voice = (uid, extra = {}) => ({
+  type: 'voice', authorUid: uid, authorName: 'M', createdAt: serverTimestamp(),
+  audio: Bytes.fromUint8Array(new Uint8Array(240 * 1024)), durationMs: 12000, wave: [1, 4, 7, 3, 9], ...extra,
+});
+
+test('the two phones can post and play voice notes', async () => {
+  await activePair();
+  await assertSucceeds(addDoc(collection(db(A), 'pairs', PAIR, 'items'), voice(A)));
+  const seen = await assertSucceeds(getDocs(collection(db(B), 'pairs', PAIR, 'items')));
+  if (seen.size !== 1) throw new Error('B did not see the voice note');
+});
+
+test('voice notes: strangers blocked, max ~1 minute, no huge files', async () => {
+  await activePair();
+  const items = collection(db(A), 'pairs', PAIR, 'items');
+  await assertFails(addDoc(collection(db(S), 'pairs', PAIR, 'items'), voice(S)));
+  await assertFails(addDoc(items, voice(A, { durationMs: 5 * 60 * 1000 })));         // 5 minutes
+  await assertFails(addDoc(items, voice(A, { durationMs: 12.5 })));                 // not a whole number
+  await assertFails(addDoc(items, voice(A, { audio: Bytes.fromUint8Array(new Uint8Array(950 * 1024)) })));
+  await assertFails(addDoc(items, voice(A, { wave: new Array(100).fill(1) })));
+  await assertFails(addDoc(items, voice(B)));                                        // pretending to be B
+});
+
+test('old photos stay as memories (nothing forces deletion), still no editing', async () => {
+  await activePair();
+  const ref = await addDoc(collection(db(A), 'pairs', PAIR, 'items'), {
+    type: 'photo', authorUid: A, authorName: 'M', createdAt: serverTimestamp(),
+    image: Bytes.fromUint8Array(new Uint8Array(100)), expiresAt: Timestamp.fromMillis(Date.now() + 3600 * 1000),
+  });
+  await assertSucceeds(getDoc(doc(db(B), 'pairs', PAIR, 'items', ref.id)));
+  await assertFails(updateDoc(doc(db(B), 'pairs', PAIR, 'items', ref.id), { expiresAt: Timestamp.fromMillis(Date.now() + 99e9) }));
+});

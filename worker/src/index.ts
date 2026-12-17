@@ -5,7 +5,8 @@
  *    Checks the caller really is one of the two phones in that pair, then sends a silent
  *    push (FCM) to the OTHER phone so its widget refreshes within seconds.
  *
- *  Every hour (cron): deletes photos older than 24 hours, and leftovers of unlinked pairs.
+ *  Every hour (cron): deletes leftovers of unlinked pairs. (Old photos are kept as memories;
+ *  they only leave the widget after 24 hours.)
  *
  * The Firebase service account key lives ONLY in the secret FIREBASE_SERVICE_ACCOUNT
  * (set with `npx wrangler secret put FIREBASE_SERVICE_ACCOUNT`). It is never in the app or in git.
@@ -184,8 +185,7 @@ async function deleteByName(token: string, name: string, deps: Deps) {
 export async function cleanup(env: Env, deps: Deps): Promise<number> {
   const sa = parseServiceAccount(env);
   const token = await googleAccessToken(sa, deps);
-  const nowIso = new Date(deps.now()).toISOString();
-  let deleted = 0;
+    let deleted = 0;
   let pageToken = '';
   do {
     const url = `${docsBase(sa)}/pairs?pageSize=100&mask.fieldPaths=status${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
@@ -193,14 +193,12 @@ export async function cleanup(env: Env, deps: Deps): Promise<number> {
     if (!res.ok) throw new Error(`list pairs: ${res.status}`);
     const page = (await res.json()) as { documents?: FsDoc[]; nextPageToken?: string };
     for (const pair of page.documents ?? []) {
+      // Photos past 24h are kept as memories. Only clean up pairs that were unlinked.
+      if (str(pair, 'status') !== 'unlinked') continue;
       const pairPath = pair.name.split('/documents/')[1];
-      const unlinked = str(pair, 'status') === 'unlinked';
       const names = await runQuery(sa, token, pairPath, {
         from: [{ collectionId: 'items' }],
         select: { fields: [{ fieldPath: '__name__' }] },
-        ...(unlinked ? {} : {
-          where: { fieldFilter: { field: { fieldPath: 'expiresAt' }, op: 'LESS_THAN', value: { timestampValue: nowIso } } },
-        }),
         limit: 300,
       }, deps);
       for (const n of names) {

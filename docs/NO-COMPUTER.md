@@ -59,7 +59,7 @@ Now everything works, except the other phone's widget refreshes only when its ap
    - Type: **Secret** · Name: `FIREBASE_SERVICE_ACCOUNT`
    - Value: in Firebase go to ⚙️ **Project settings → Service accounts → Generate new private key**. Open the downloaded `.json` file with a text editor, copy **everything**, and paste it here.
    - **Deploy**. Then **delete the downloaded key file**. ⚠️ It's a master key: never share it, never upload it to GitHub, never paste it into a chat.
-5. **Settings → Trigger events → Add → Cron Triggers** → enter `17 * * * *` → **Add**. (Hourly cleanup of expired photos.)
+5. **Settings → Trigger events → Add → Cron Triggers** → enter `17 * * * *` → **Add**. (Hourly cleanup after an unlink. Old photos are kept as memories.)
 6. Copy the Worker's address shown on its page (like `https://our-secret-notes.yourname.workers.dev`). Open it in the browser: it should say **"Our secret notes worker is running 💌"**.
 7. Put that address in `gradle.properties` as `ourSecretNotesWorkerUrl=` (it isn't secret). GitHub builds a new APK; install it over the old one (step 3 again).
 

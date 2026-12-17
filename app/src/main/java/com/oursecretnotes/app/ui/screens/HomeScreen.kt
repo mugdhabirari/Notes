@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.oursecretnotes.app.data.ImageUtils
 import com.oursecretnotes.app.data.Item
+import com.oursecretnotes.app.data.PendingPlay
+import com.oursecretnotes.app.data.VoicePlayer
 import com.oursecretnotes.app.data.byline
 import com.oursecretnotes.app.ui.AppViewModel
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,8 @@ fun HomeScreen(vm: AppViewModel) {
     var showSettings by remember { mutableStateOf(false) }
     var pendingPhoto by remember { mutableStateOf<Uri?>(null) }
     var toDelete by remember { mutableStateOf<Item?>(null) }
+    var showVoice by remember { mutableStateOf(false) }
+    var tab by remember { mutableIntStateOf(0) } // 0 = Today, 1 = Memories
 
     // A clock that ticks every minute so "2h ago" and photo expiry stay correct.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -68,6 +72,19 @@ fun HomeScreen(vm: AppViewModel) {
         if (uri != null) pendingPhoto = uri
     }
 
+    // Opened from a 🎤 bubble on the widget: play that voice note once it has loaded.
+    val pendingPlay by PendingPlay.itemId.collectAsState()
+    LaunchedEffect(pendingPlay, feed) {
+        val target = feed.firstOrNull { it.id == pendingPlay }
+        if (target?.audio != null) {
+            tab = 0
+            VoicePlayer.stop()
+            VoicePlayer.toggle(context, target.id, target.audio)
+            PendingPlay.itemId.value = null
+        }
+    }
+    DisposableEffect(Unit) { onDispose { VoicePlayer.stop() } }
+
     if (showDoodle) {
         BackHandler { showDoodle = false }
         DoodleScreen(
@@ -83,6 +100,11 @@ fun HomeScreen(vm: AppViewModel) {
             actions = { TextButton(onClick = { showSettings = true }) { Text("⚙️", fontSize = 20.sp) } },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
+        TabSwitcher(tab, onSelect = { tab = it })
+        if (tab == 1) {
+            MemoriesScreen(vm, now)
+            return@Column
+        }
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -90,10 +112,11 @@ fun HomeScreen(vm: AppViewModel) {
         ) {
             item { PhotoOfTheDay(photo?.takeIf { (it.expiresAt?.time ?: 0) > now }, now) }
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("📷", "Photo", MaterialTheme.colorScheme.primaryContainer, Modifier.weight(1f)) { showPhotoChoice = true }
                     ActionButton("✏️", "Note", MaterialTheme.colorScheme.secondaryContainer, Modifier.weight(1f)) { showNote = true }
                     ActionButton("🎨", "Doodle", MaterialTheme.colorScheme.tertiaryContainer, Modifier.weight(1f)) { showDoodle = true }
+                    ActionButton("🎤", "Voice", MaterialTheme.colorScheme.surfaceVariant, Modifier.weight(1f)) { showVoice = true }
                 }
             }
             if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -121,7 +144,7 @@ fun HomeScreen(vm: AppViewModel) {
         AlertDialog(
             onDismissRequest = { showPhotoChoice = false },
             title = { Text("Photo of the day 📷") },
-            text = { Text("It shows on both widgets and disappears after 24 hours.") },
+            text = { Text("It shows on both widgets for 24 hours, then it's saved in 📸 Memories.") },
             confirmButton = {
                 TextButton(onClick = { showPhotoChoice = false; takePicture.launch(cameraUri) }) { Text("Take a photo") }
             },
@@ -149,6 +172,90 @@ fun HomeScreen(vm: AppViewModel) {
     }
 
     if (showSettings) SettingsDialog(vm, partnerName, onDismiss = { showSettings = false })
+
+    if (showVoice) {
+        VoiceRecorderSheet(
+            onDismiss = { showVoice = false },
+            onPost = { audio, ms, wave -> vm.postVoice(audio, ms, wave); showVoice = false },
+        )
+    }
+}
+
+@Composable
+private fun TabSwitcher(selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+            .padding(4.dp)
+    ) {
+        listOf("Today", "📸 Memories").forEachIndexed { i, label ->
+            val on = i == selected
+            Surface(
+                onClick = { onSelect(i) },
+                shape = MaterialTheme.shapes.small,
+                color = if (on) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent,
+                shadowElevation = if (on) 1.dp else 0.dp,
+                modifier = Modifier.weight(1f).height(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        label,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** ▶️ button + waveform + length, for a voice note in the list. */
+@Composable
+private fun VoiceRow(item: Item) {
+    val context = LocalContext.current
+    val playing by VoicePlayer.playingId.collectAsState()
+    val isPlaying = playing == item.id
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+            onClick = { item.audio?.let { VoicePlayer.toggle(context, item.id, it) } },
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(if (isPlaying) "❚❚" else "▶", color = MaterialTheme.colorScheme.onPrimary, fontSize = 15.sp)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Waveform(
+            item.wave, isPlaying,
+            Modifier.weight(1f).height(28.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text("🎤 ${com.oursecretnotes.app.data.formatDuration(item.durationMs ?: 0)}", fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+fun Waveform(wave: List<Int>, highlight: Boolean, modifier: Modifier) {
+    val bars = wave.ifEmpty { listOf(3, 5, 7, 4, 6, 8, 5, 3, 6, 4, 7, 5) }
+    val color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+    androidx.compose.foundation.Canvas(modifier) {
+        val n = bars.size
+        val slot = size.width / n
+        val barW = (slot * 0.6f).coerceAtMost(8.dp.toPx())
+        bars.forEachIndexed { i, v ->
+            val h = size.height * (0.2f + 0.8f * v.coerceIn(0, 9) / 9f)
+            val x = i * slot + (slot - barW) / 2
+            drawRoundRect(
+                color,
+                topLeft = androidx.compose.ui.geometry.Offset(x, (size.height - h) / 2),
+                size = androidx.compose.ui.geometry.Size(barW, h),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2, barW / 2),
+            )
+        }
+    }
 }
 
 @Composable
@@ -202,6 +309,7 @@ private fun FeedItem(item: Item, mine: Boolean, now: Long, onLongPress: () -> Un
     ) {
         when (item.type) {
             "note" -> Text(item.text.orEmpty(), fontSize = 17.sp)
+            "voice" -> VoiceRow(item)
             "doodle" -> {
                 val bmp = rememberBitmap(item, 900)
                 if (bmp != null) {

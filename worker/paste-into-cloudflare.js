@@ -1322,7 +1322,6 @@ __name(deleteByName, "deleteByName");
 async function cleanup(env, deps) {
   const sa = parseServiceAccount(env);
   const token = await googleAccessToken(sa, deps);
-  const nowIso = new Date(deps.now()).toISOString();
   let deleted = 0;
   let pageToken = "";
   do {
@@ -1331,14 +1330,11 @@ async function cleanup(env, deps) {
     if (!res.ok) throw new Error(`list pairs: ${res.status}`);
     const page = await res.json();
     for (const pair of page.documents ?? []) {
+      if (str(pair, "status") !== "unlinked") continue;
       const pairPath = pair.name.split("/documents/")[1];
-      const unlinked = str(pair, "status") === "unlinked";
       const names = await runQuery(sa, token, pairPath, {
         from: [{ collectionId: "items" }],
         select: { fields: [{ fieldPath: "__name__" }] },
-        ...unlinked ? {} : {
-          where: { fieldFilter: { field: { fieldPath: "expiresAt" }, op: "LESS_THAN", value: { timestampValue: nowIso } } }
-        },
         limit: 300
       }, deps);
       for (const n of names) {

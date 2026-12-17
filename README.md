@@ -1,12 +1,14 @@
 # our secret notes 💌
 
-a tiny private app for two phones. there's a widget on the home screen with a photo of the day in the corner (it disappears after 24 hours) and our notes and doodles underneath. when one of us posts something, it shows up on the other person's widget a few seconds later.
+a tiny private app for two phones. there's a widget on the home screen with a photo of the day in the corner (it moves to our memories after 24 hours) and our notes, doodles and voice notes underneath. when one of us posts something, it shows up on the other person's widget a few seconds later.
 
 no accounts, no emails, no passwords. each phone gets a 6-character code, we type each other's codes, and that's it: linked. nobody else can see anything.
 
 ## what it does
 
-- 📷 **photo of the day**: snap one or pick from the gallery. it's gone after 24h
+- 📷 **photo of the day**: snap one or pick from the gallery. it's on the widget for 24h
+- 📸 **memories**: every old photo of the day, saved in the app by month
+- 🎤 **voice notes**: up to a minute. tap the bubble on the widget to play it
 - ✏️ **notes**: little typed messages
 - 🎨 **doodles**: draw with your finger, a few colors, eraser, undo
 - 🏠 **widget**: about half the screen, resizable, cute on light and dark wallpapers
@@ -44,7 +46,7 @@ my phone ──┐                         ┌── your phone
 |---|---|
 | `app/` | the android app (kotlin, jetpack compose, glance for the widget) |
 | `firestore.rules` | the security rules |
-| `worker/` | the cloudflare worker (instant pings + deleting old photos) |
+| `worker/` | the cloudflare worker (instant pings + cleanup after unlinking) |
 | `tests/rules/` | tests that make sure strangers can't get in |
 
 the firebase admin key only lives as a secret in cloudflare. it's never in this repo or in the app.

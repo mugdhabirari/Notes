@@ -13,6 +13,8 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -40,7 +42,11 @@ import androidx.glance.text.TextStyle
 import com.oursecretnotes.app.MainActivity
 import java.io.File
 import java.util.Date
+import com.oursecretnotes.app.data.formatDuration
 import com.oursecretnotes.app.data.relativeTime
+
+/** Extra put on the "open app" intent when a voice bubble is tapped: which voice note to play. */
+val PlayVoiceKey = ActionParameters.Key<String>("play_voice")
 
 /** Soft pastel colors with a light and a dark version (follows the phone's dark theme). */
 private object WColors {
@@ -51,6 +57,8 @@ private object WColors {
     val theirs = ColorProvider(day = Color(0xFFEAE2F8), night = Color(0xFF453B5C))
     val empty = ColorProvider(day = Color(0xFFFFE9DC), night = Color(0xFF3B3343))
     val pill = ColorProvider(day = Color(0xCCFFF8F3), night = Color(0xCC1F1B24))
+    val play = ColorProvider(day = Color(0xFFE88AA0), night = Color(0xFFF6C6D0))
+    val onPlay = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF4A3F45))
 }
 
 class OurWidget : GlanceAppWidget() {
@@ -118,7 +126,7 @@ private fun WidgetContent(
                         maxLines = 1,
                     )
                     Spacer(GlanceModifier.height(6.dp))
-                    val fit = ((topH.value - 22f) / 50f).toInt().coerceIn(1, 4)
+                    val fit = ((topH.value - 22f) / 52f).toInt().coerceIn(1, 4)
                     if (state.notes.isEmpty()) {
                         Text("No notes yet ✏️", style = TextStyle(color = WColors.soft, fontSize = 13.sp))
                     }
@@ -156,6 +164,7 @@ private fun WidgetContent(
 
 @Composable
 private fun NoteBubble(n: WNote, now: Long) {
+    if (n.voiceMs != null) { VoiceBubble(n, now); return }
     Column(
         GlanceModifier.fillMaxWidth().cornerRadius(14.dp)
             .background(if (n.mine) WColors.mine else WColors.theirs)
@@ -167,6 +176,52 @@ private fun NoteBubble(n: WNote, now: Long) {
             style = TextStyle(color = WColors.soft, fontSize = 10.sp), maxLines = 1,
         )
     }
+}
+
+/** 🎤 bubble: tapping it opens the app and plays this voice note. */
+@Composable
+private fun VoiceBubble(n: WNote, now: Long) {
+    Row(
+        GlanceModifier.fillMaxWidth().cornerRadius(14.dp)
+            .background(if (n.mine) WColors.mine else WColors.theirs)
+            .clickable(actionStartActivity<MainActivity>(actionParametersOf(PlayVoiceKey to n.id)))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            GlanceModifier.size(24.dp).cornerRadius(12.dp).background(WColors.play),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("▶", style = TextStyle(color = WColors.onPlay, fontSize = 10.sp))
+        }
+        Spacer(GlanceModifier.width(7.dp))
+        Column(GlanceModifier.defaultWeight()) {
+            Image(
+                ImageProvider(waveBitmap(n.wave)), contentDescription = null,
+                modifier = GlanceModifier.height(14.dp).width(70.dp),
+                contentScale = ContentScale.Fit,
+            )
+            Text(
+                "🎤 ${n.author} · ${formatDuration(n.voiceMs ?: 0)} · ${relativeTime(Date(n.at), now)}",
+                style = TextStyle(color = WColors.soft, fontSize = 10.sp), maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Draws the little lavender loudness bars of a voice note. */
+private fun waveBitmap(wave: List<Int>): Bitmap {
+    val bars = if (wave.isEmpty()) listOf(3, 5, 7, 4, 6, 8, 5, 3, 6, 4, 7, 5, 3, 5, 4, 2) else wave.take(24)
+    val barW = 6f; val gap = 4f; val h = 42f
+    val bmp = Bitmap.createBitmap(((barW + gap) * bars.size).toInt().coerceAtLeast(1), h.toInt(), Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9B87C9.toInt() }
+    bars.forEachIndexed { i, v ->
+        val bh = (h * (0.2f + 0.8f * v.coerceIn(0, 9) / 9f))
+        val x = i * (barW + gap)
+        c.drawRoundRect(x, (h - bh) / 2, x + barW, (h + bh) / 2, 3f, 3f, paint)
+    }
+    return bmp
 }
 
 @Composable

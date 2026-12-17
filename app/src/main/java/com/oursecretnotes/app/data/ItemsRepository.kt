@@ -13,7 +13,7 @@ import java.util.Date
 
 /**
  * Notes, doodles and photos live in pairs/{pairId}/items.
- * Pictures are stored as compressed bytes right inside the document (Firestore allows up to 1 MB),
+ * Pictures and voice notes are stored as compressed bytes right inside the document (Firestore allows up to 1 MB),
  * which keeps everything on Firebase's free plan without needing Cloud Storage.
  * Writes work offline too: Firestore keeps them on the phone and sends them when back online.
  */
@@ -50,11 +50,20 @@ object ItemsRepository {
             )
         )
 
+    fun addVoice(pairId: String, uid: String, name: String, audio: ByteArray, durationMs: Long, wave: List<Int>) =
+        write(
+            pairId, base("voice", uid, name) + mapOf(
+                "audio" to Blob.fromBytes(audio),
+                "durationMs" to durationMs,
+                "wave" to wave.take(64),
+            )
+        )
+
     fun delete(pairId: String, itemId: String) {
         items(pairId).document(itemId).delete().addOnFailureListener { Log.w(TAG, "Delete failed", it) }
     }
 
-    /** Notes and doodles, newest first. */
+    /** Notes, doodles and voice notes, newest first. */
     fun observeFeed(pairId: String): Flow<List<Item>> = callbackFlow {
         val reg = items(pairId).orderBy("createdAt", Query.Direction.DESCENDING).limit(200)
             .addSnapshotListener { snap, err ->
@@ -78,4 +87,18 @@ object ItemsRepository {
             }
         awaitClose { reg.remove() }
     }
+}
+
+/**
+ * Every photo ever posted (newest first): the "Memories" tab.
+ * Only photos have an "expiresAt" field, so sorting by it lists exactly the photos,
+ * without needing any extra database index. Loads [limit] at a time.
+ */
+fun ItemsRepository.observeMemories(pairId: String, limit: Long): Flow<List<Item>> = callbackFlow {
+    val reg = items(pairId).orderBy("expiresAt", Query.Direction.DESCENDING).limit(limit)
+        .addSnapshotListener { snap, err ->
+            if (err != null || snap == null) return@addSnapshotListener
+            trySend(snap.documents.mapNotNull { Item.from(it) })
+        }
+    awaitClose { reg.remove() }
 }

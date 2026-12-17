@@ -5,7 +5,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-data class WNote(val text: String, val author: String, val at: Long, val mine: Boolean)
+/** A note, or a voice note when [voiceMs] is set. */
+data class WNote(
+    val text: String,
+    val author: String,
+    val at: Long,
+    val mine: Boolean,
+    val id: String = "",
+    val voiceMs: Long? = null,
+    val wave: List<Int> = emptyList(),
+)
 data class WDoodle(val file: String, val author: String, val at: Long, val mine: Boolean)
 data class WPhoto(val file: String, val author: String, val at: Long, val expiresAt: Long)
 
@@ -25,7 +34,11 @@ object WidgetCache {
         val json = JSONObject()
             .put("paired", s.paired)
             .put("notes", JSONArray().apply {
-                s.notes.forEach { put(JSONObject().put("text", it.text).put("author", it.author).put("at", it.at).put("mine", it.mine)) }
+                s.notes.forEach { n ->
+                    val o = JSONObject().put("text", n.text).put("author", n.author).put("at", n.at).put("mine", n.mine).put("id", n.id)
+                    n.voiceMs?.let { o.put("voiceMs", it).put("wave", JSONArray(n.wave)) }
+                    put(o)
+                }
             })
             .put("doodles", JSONArray().apply {
                 s.doodles.forEach { put(JSONObject().put("file", it.file).put("author", it.author).put("at", it.at).put("mine", it.mine)) }
@@ -48,7 +61,15 @@ object WidgetCache {
             WidgetState(
                 paired = j.optBoolean("paired"),
                 notes = (0 until notes.length()).map { i ->
-                    notes.getJSONObject(i).let { WNote(it.getString("text"), it.getString("author"), it.getLong("at"), it.optBoolean("mine")) }
+                    notes.getJSONObject(i).let { o ->
+                        val w = o.optJSONArray("wave")
+                        WNote(
+                            text = o.getString("text"), author = o.getString("author"), at = o.getLong("at"),
+                            mine = o.optBoolean("mine"), id = o.optString("id"),
+                            voiceMs = if (o.has("voiceMs")) o.getLong("voiceMs") else null,
+                            wave = if (w == null) emptyList() else (0 until w.length()).map { w.getInt(it) },
+                        )
+                    }
                 },
                 doodles = (0 until doodles.length()).map { i ->
                     doodles.getJSONObject(i).let { WDoodle(it.getString("file"), it.getString("author"), it.getLong("at"), it.optBoolean("mine")) }

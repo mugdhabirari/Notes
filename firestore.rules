@@ -7,7 +7,8 @@ rules_version = '2';
 //  • Nobody can do anything without the app's silent sign-in.
 //  • A pairing code can be looked up one at a time (to link phones), but never listed.
 //  • A pair becomes "active" only after BOTH phones typed the other's code.
-//  • Only the two phones in an active pair can read or post notes, doodles and photos.
+//  • Only the two phones in an active pair can read or post notes, doodles, photos and voice notes.
+//  • Photos leave the widget after 24h (expiresAt) but are kept as memories.
 //  • Everything else is denied.
 
 service cloud.firestore {
@@ -102,7 +103,7 @@ service cloud.firestore {
                     || validConfirm() || validRename() || validUnlink();
       // no delete: unlinking keeps an empty "unlinked" record
 
-      // ---------- Shared notes, doodles, photos ----------
+      // ---------- Shared notes, doodles, photos, voice notes ----------
       match /items/{itemId} {
         function activeMember() {
           return isMemberId()
@@ -121,6 +122,11 @@ service cloud.firestore {
               || (d.type == 'doodle'
                 && d.keys().hasOnly(common.concat(['image']))
                 && d.image is bytes && d.image.size() <= 900 * 1024)
+              || (d.type == 'voice'
+                && d.keys().hasOnly(common.concat(['audio', 'durationMs', 'wave']))
+                && d.audio is bytes && d.audio.size() <= 900 * 1024
+                && d.durationMs is int && d.durationMs >= 500 && d.durationMs <= 61000
+                && d.wave is list && d.wave.size() <= 64)
               || (d.type == 'photo'
                 && d.keys().hasOnly(common.concat(['image', 'expiresAt']))
                 && d.image is bytes && d.image.size() <= 900 * 1024
