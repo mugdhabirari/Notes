@@ -9,10 +9,10 @@ import java.util.zip.ZipOutputStream
 
 /**
  * 💾 Saves everything into one .zip file wherever you choose (phone storage, Google Drive, ...):
- *   notes.txt         every note, oldest first, with who wrote it and when
- *   photos/*.jpg      every photo of the day
- *   doodles/*.png     every doodle
- *   voice/*.m4a       every voice note (opens in any music player)
+ *   notes.txt               every note, oldest first, with who wrote it and when
+ *   the photos folder       every photo of the day (.jpg)
+ *   the doodles folder      every doodle (.png)
+ *   the voice folder        every voice note (.m4a, opens in any music player)
  */
 object Backup {
     data class Result(val items: Int, val bytes: Long)
