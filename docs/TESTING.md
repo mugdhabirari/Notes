@@ -2,7 +2,7 @@
 
 Do these after Part C of [SETUP.md](SETUP.md), with the app installed on **both** Pixels. Phone 1 = your Pixel 10 Pro, Phone 2 = the Pixel 9 Pro XL.
 
-Tick each box. If one fails, tell Claude which phase and box, and what you saw.
+Tick each box. If one fails, note which phase and box, and what you saw.
 
 ---
 
@@ -60,7 +60,7 @@ Tick each box. If one fails, tell Claude which phase and box, and what you saw.
 - [ ] The service account key file was deleted from your computer, and `git status` doesn't show it.
 - [ ] Release APK installed on both phones; pair, post, widget updates instantly.
 
-### What the security rules guarantee (already tested by Claude with Firebase's emulator)
+### What the security rules guarantee (tested with Firebase's emulator)
 `tests/rules/rules.test.mjs` runs 15 tests that pretend to be you, your partner and a stranger:
 - A stranger can't read, post, delete, list or join your pair, even if they somehow learn a code.
 - A pair only becomes active after **both** phones type the other's real code.

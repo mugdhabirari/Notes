@@ -10,7 +10,7 @@ Do these parts in order. Each part ends with a small check so you know it worked
 | D | Cloudflare Worker for instant updates (Phase 7) | 20 min |
 | E | Build an installable APK (Phase 8) | 15 min |
 
-Got a red error anywhere? Copy the text (or take a screenshot) and send it to Claude. That's normal and quick to fix.
+Got a red error anywhere? Copy the text (or take a screenshot). Errors are normal and usually quick to fix.
 
 ---
 
@@ -28,7 +28,7 @@ Got a red error anywhere? Copy the text (or take a screenshot) and send it to Cl
 4. Gradle sync starts (bottom right). The first time takes 5–10 minutes.
    It will **fail** complaining about `google-services.json`. That's expected; you'll add that file in B3.
 
-> **Later, to get new code from Claude:** menu **Git → Pull…** → **Pull**. Then click the 🐘 elephant (Sync Project with Gradle Files).
+> **Later, to get the newest code:** menu **Git → Pull…** → **Pull**. Then click the 🐘 elephant (Sync Project with Gradle Files).
 
 ---
 

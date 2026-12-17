@@ -32,7 +32,7 @@ GitHub builds the app for you in the cloud. You only use a web browser (a comput
 
 GitHub now builds your app automatically. It takes about 5–8 minutes.
 
-> Prefer not to do this? You can also paste the file's contents to Claude in the chat and Claude will add it. It isn't a password: the security rules protect your data.
+> It isn't a password: the security rules protect your data.
 
 ## Step 3: Install on both phones
 
@@ -61,7 +61,7 @@ Now everything works, except the other phone's widget refreshes only when its ap
    - **Deploy**. Then **delete the downloaded key file**. ⚠️ It's a master key: never share it, never upload it to GitHub, never paste it into a chat.
 5. **Settings → Trigger events → Add → Cron Triggers** → enter `17 * * * *` → **Add**. (Hourly cleanup of expired photos.)
 6. Copy the Worker's address shown on its page (like `https://our-secret-notes.yourname.workers.dev`). Open it in the browser: it should say **"Our secret notes worker is running 💌"**.
-7. **Send that address to Claude.** (It isn't secret.) Claude puts it in the app, GitHub builds a new APK, and you install it over the old one (step 3 again).
+7. Put that address in `gradle.properties` as `ourSecretNotesWorkerUrl=` (it isn't secret). GitHub builds a new APK; install it over the old one (step 3 again).
 
 Then run the Phase 7 test in [TESTING.md](TESTING.md).
 
@@ -71,7 +71,7 @@ Then run the Phase 7 test in [TESTING.md](TESTING.md).
 
 Every APK is "signed". Without your own key, each GitHub build gets a temporary one. Then Android refuses to install a new version over an old one, so you'd have to uninstall first and pair again.
 
-To fix that once and for all, add two **secrets** in GitHub. Claude can give you the two values.
+To fix that once and for all, add two **secrets** in GitHub. You'll need a signing key file (base64) and its password.
 1. **https://github.com/mugdhabirari/notes/settings/secrets/actions** → **New repository secret**.
 2. Name `KEYSTORE_BASE64`, then paste the long text → **Add secret**.
 3. **New repository secret** again: Name `KEYSTORE_PASSWORD`, then paste the password → **Add secret**.
