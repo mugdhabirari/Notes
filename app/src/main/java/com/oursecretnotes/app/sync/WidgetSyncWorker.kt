@@ -3,7 +3,6 @@ package com.oursecretnotes.app.sync
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
-import androidx.glance.appwidget.updateAll
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
@@ -39,7 +38,7 @@ class WidgetSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
             Log.w(TAG, "Sync failed, showing saved content", e)
         }
         // Always redraw: even without new data, this hides an expired photo and updates "2h ago".
-        OurWidget().updateAll(ctx)
+        OurWidget.redraw(ctx)
         return Result.success()
     }
 

@@ -8,7 +8,6 @@ import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
 import com.oursecretnotes.app.data.Prefs
 import com.oursecretnotes.app.sync.Jobs
@@ -52,7 +51,7 @@ class UnlockActivity : FragmentActivity() {
         Prefs(this).revealUntil = until
         Jobs.relockWidgetAt(applicationContext, until)
         lifecycleScope.launch {
-            OurWidget().updateAll(applicationContext)
+            OurWidget.redraw(applicationContext)
             finish()
         }
     }
