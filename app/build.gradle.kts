@@ -83,4 +83,8 @@ dependencies {
     implementation(libs.androidx.glance.material3)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.play.services)
+
+    // Widget privacy: face / fingerprint / PIN check before the widget shows anything
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment.ktx)
 }
