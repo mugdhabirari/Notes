@@ -441,6 +441,8 @@ private fun SettingsDialog(vm: AppViewModel, partnerName: String?, onDismiss: ()
                     label = { Text("Your nickname") }, singleLine = true, shape = MaterialTheme.shapes.medium,
                 )
                 Spacer(Modifier.height(16.dp))
+                PrivateWidgetToggle()
+                Spacer(Modifier.height(16.dp))
                 StorageMeter(counts)
                 Spacer(Modifier.height(12.dp))
                 FilledTonalButton(
@@ -467,6 +469,31 @@ private fun SettingsDialog(vm: AppViewModel, partnerName: String?, onDismiss: ()
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+/** Widget privacy switch: the widget shows a lock until you use your face, fingerprint or PIN. */
+@Composable
+private fun PrivateWidgetToggle() {
+    val context = LocalContext.current
+    val prefs = remember { com.oursecretnotes.app.data.Prefs(context) }
+    var on by remember { mutableStateOf(prefs.privateWidget) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("🔒 Private widget", fontWeight = FontWeight.SemiBold)
+            Text(
+                "The widget stays locked until you use your face, fingerprint or PIN. It locks again after a minute or when the screen turns off.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = on, onCheckedChange = {
+            on = it
+            prefs.privateWidget = it
+            prefs.revealUntil = 0L
+            com.oursecretnotes.app.sync.Jobs.refreshWidgetNow(context)
+        })
+    }
 }
 
 /** "Storage · about 14 MB of 1 GB" with a little bar, plus how many of each kind. */

@@ -47,6 +47,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.oursecretnotes.app.MainActivity
+import com.oursecretnotes.app.data.Prefs
 import com.oursecretnotes.app.data.formatDuration
 import com.oursecretnotes.app.ui.theme.DarkColors
 import com.oursecretnotes.app.ui.theme.LightColors
@@ -71,6 +72,15 @@ class OurWidget : GlanceAppWidget() {
         val state = WidgetCache.load(context)
         val dir = WidgetCache.dir(context)
         val now = System.currentTimeMillis()
+        // Widget privacy: show only a lock until you unlock with your face, fingerprint or PIN.
+        if (state.paired && Prefs(context).widgetLocked(now)) {
+            provideContent {
+                GlanceTheme(colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) GlanceTheme.colors else PastelColors) {
+                    LockedContent(state, now)
+                }
+            }
+            return
+        }
         val mine = state.myPhoto?.takeIf { it.expiresAt > now }
         val theirs = state.theirPhoto?.takeIf { it.expiresAt > now }
         val pics = Pics(
@@ -171,6 +181,37 @@ private fun WidgetContent(state: WidgetState, mine: WPhoto?, theirs: WPhoto?, pi
                 Pill("🎤  Record", c.primary, c.onPrimary, open("voice"), buttonsH)
                 Spacer(GlanceModifier.width(gap))
                 Pill("✏️  Note", c.secondaryContainer, c.onSecondaryContainer, open("note"), buttonsH)
+            }
+        }
+    }
+}
+
+/** What the widget shows while privacy is on and it isn't unlocked: no notes, photos or names of what was said. */
+@Composable
+private fun LockedContent(state: WidgetState, now: Long) {
+    val c = GlanceTheme.colors
+    val who = state.theirName.ifBlank { "your person" }
+    val lastFromThem = (state.notes.filter { !it.mine }.map { it.at } + listOfNotNull(state.theirPhoto?.at)).maxOrNull()
+    Box(
+        GlanceModifier.fillMaxSize().appWidgetBackground()
+            .cornerRadius(android.R.dimen.system_app_widget_background_radius)
+            .background(c.widgetBackground)
+            .clickable(actionStartActivity<UnlockActivity>())
+            .padding(12.dp)
+    ) {
+        Column(GlanceModifier.fillMaxSize()) {
+            Text("💌 our secret notes", style = style(c.primary, 14.sp, FontWeight.Bold, title = true), maxLines = 1)
+            Column(
+                GlanceModifier.fillMaxWidth().defaultWeight(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("🔒", style = TextStyle(fontSize = 28.sp))
+                Spacer(GlanceModifier.height(6.dp))
+                Text("Tap to unlock", style = style(c.onSurface, 15.sp, FontWeight.Medium, title = true), maxLines = 1)
+                if (lastFromThem != null) {
+                    Text("$who · ${ago(lastFromThem, now)}", style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
+                }
             }
         }
     }

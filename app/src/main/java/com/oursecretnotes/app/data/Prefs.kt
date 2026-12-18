@@ -24,5 +24,18 @@ class Prefs(context: Context) {
         get() = sp.getString("partnerUid", null)
         set(v) = sp.edit { putString("partnerUid", v) }
 
+    /** Widget privacy: when on, the widget shows a lock until you unlock it with your face, fingerprint or PIN. */
+    var privateWidget: Boolean
+        get() = sp.getBoolean("privateWidget", false)
+        set(v) = sp.edit { putBoolean("privateWidget", v) }
+
+    /** After unlocking, the widget shows everything until this time (millis). */
+    var revealUntil: Long
+        get() = sp.getLong("revealUntil", 0L)
+        set(v) = sp.edit { putLong("revealUntil", v) }
+
+    /** True when the widget should show the lock instead of the notes and photos. */
+    fun widgetLocked(now: Long = System.currentTimeMillis()) = privateWidget && now >= revealUntil
+
     fun clearPair() = sp.edit { remove("pairId"); remove("partnerUid") }
 }

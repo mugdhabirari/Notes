@@ -3,6 +3,10 @@
     <style name="Theme.OurSecretNotes" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/cream</item>
     </style>
+    <!-- Invisible screen behind the face / fingerprint / PIN prompt for the widget -->
+    <style name="Theme.OurSecretNotes.Unlock" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
     <color name="cream">#FFF8F3</color>
     <color name="blush">#F6C6D0</color>
 </resources>

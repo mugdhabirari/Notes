@@ -26,6 +26,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Widget privacy: the see-through screen that asks for your face, fingerprint or PIN -->
+        <activity
+            android:name=".widget.UnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.OurSecretNotes.Unlock" />
+
         <!-- The home screen widget -->
         <receiver
             android:name=".widget.OurWidgetReceiver"

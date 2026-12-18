@@ -40,6 +40,15 @@ object Jobs {
         WorkManager.getInstance(context).enqueueUniqueWork("photo-expiry", ExistingWorkPolicy.REPLACE, req)
     }
 
+    /** Widget privacy: redraw (back to the lock) when the unlock time runs out. */
+    fun relockWidgetAt(context: Context, timeMillis: Long) {
+        val delay = (timeMillis - System.currentTimeMillis()).coerceAtLeast(0) + 1_000
+        val req = OneTimeWorkRequestBuilder<WidgetSyncWorker>()
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork("widget-relock", ExistingWorkPolicy.REPLACE, req)
+    }
+
     /** Safety net: refresh every 30 minutes even if a push gets lost. */
     fun schedulePeriodic(context: Context) {
         val req = PeriodicWorkRequestBuilder<WidgetSyncWorker>(30, TimeUnit.MINUTES).build()
