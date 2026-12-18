@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -22,12 +24,15 @@ import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -69,18 +74,28 @@ class OurWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = WidgetCache.load(context)
-        val dir = WidgetCache.dir(context)
-        val now = System.currentTimeMillis()
-        // Widget privacy: show only a lock until you unlock with your face, fingerprint or PIN.
-        if (state.paired && Prefs(context).widgetLocked(now)) {
-            provideContent {
-                GlanceTheme(colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) GlanceTheme.colors else PastelColors) {
-                    LockedContent(state, now)
-                }
+        provideContent {
+            // Glance keeps this composition alive for a while after drawing, and a plain update only
+            // recomposes it. So everything is read here, keyed on a counter that redraw() bumps,
+            // which makes unlocking, relocking and new notes show up right away.
+            val tick = currentState(RedrawKey) ?: 0L
+            val snap = remember(tick) { snapshot(context) }
+            // Android 12+: GlanceTheme's own colors come from the wallpaper (Material You) and follow light/dark mode.
+            GlanceTheme(colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) GlanceTheme.colors else PastelColors) {
+                // Widget privacy: show only a lock until you unlock with your face, fingerprint or PIN.
+                if (snap.locked) LockedContent(snap.state, snap.now)
+                else WidgetContent(snap.state, snap.mine, snap.theirs, snap.pics!!, snap.now)
             }
-            return
         }
+    }
+
+    private fun snapshot(context: Context): Snapshot {
+        val state = WidgetCache.load(context)
+        val now = System.currentTimeMillis()
+        if (state.paired && Prefs(context).widgetLocked(now)) {
+            return Snapshot(state, now, locked = true, mine = null, theirs = null, pics = null)
+        }
+        val dir = WidgetCache.dir(context)
         val mine = state.myPhoto?.takeIf { it.expiresAt > now }
         val theirs = state.theirPhoto?.takeIf { it.expiresAt > now }
         val pics = Pics(
@@ -89,11 +104,18 @@ class OurWidget : GlanceAppWidget() {
             doodles = state.notes.mapNotNull { n -> n.doodle?.let { f -> decode(File(dir, f))?.let { n.id to it } } }.toMap(),
             waves = state.notes.filter { it.voiceMs != null }.associate { it.id to waveBitmap(it.wave) },
         )
+        return Snapshot(state, now, locked = false, mine = mine, theirs = theirs, pics = pics)
+    }
 
-        provideContent {
-            // Android 12+: GlanceTheme's own colors come from the wallpaper (Material You) and follow light/dark mode.
-            GlanceTheme(colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) GlanceTheme.colors else PastelColors) {
-                WidgetContent(state, mine, theirs, pics, now)
+    companion object {
+        private val RedrawKey = longPreferencesKey("redraw")
+
+        /** Redraws every copy of the widget with fresh data, even while Glance still has it open. */
+        suspend fun redraw(context: Context) {
+            val ids = GlanceAppWidgetManager(context).getGlanceIds(OurWidget::class.java)
+            for (id in ids) {
+                updateAppWidgetState(context, id) { it[RedrawKey] = (it[RedrawKey] ?: 0L) + 1 }
+                OurWidget().update(context, id)
             }
         }
     }
@@ -104,6 +126,8 @@ class OurWidget : GlanceAppWidget() {
 class OurWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = OurWidget()
 }
+
+private class Snapshot(val state: WidgetState, val now: Long, val locked: Boolean, val mine: WPhoto?, val theirs: WPhoto?, val pics: Pics?)
 
 private class Pics(val mine: Bitmap?, val theirs: Bitmap?, val doodles: Map<String, Bitmap>, val waves: Map<String, Bitmap>)
 
