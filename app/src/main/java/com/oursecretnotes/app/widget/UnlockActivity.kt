@@ -47,8 +47,12 @@ class UnlockActivity : FragmentActivity() {
     }
 
     private fun reveal() {
-        val until = System.currentTimeMillis() + REVEAL_MS
-        Prefs(this).revealUntil = until
+        val now = System.currentTimeMillis()
+        val until = now + REVEAL_MS
+        val prefs = Prefs(this)
+        prefs.revealUntil = until
+        val seen = WidgetCache.load(this).lastFromThem() ?: now
+        if (seen > prefs.lastSeenTheirs) prefs.lastSeenTheirs = seen
         Jobs.relockWidgetAt(applicationContext, until)
         lifecycleScope.launch {
             OurWidget.redraw(applicationContext)

@@ -83,7 +83,7 @@ class OurWidget : GlanceAppWidget() {
             // Android 12+: GlanceTheme's own colors come from the wallpaper (Material You) and follow light/dark mode.
             GlanceTheme(colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) GlanceTheme.colors else PastelColors) {
                 // Widget privacy: show only a lock until you unlock with your face, fingerprint or PIN.
-                if (snap.locked) LockedContent(snap.state, snap.now)
+                if (snap.locked) LockedContent(snap.state, snap.now, snap.lastSeenTheirs)
                 else WidgetContent(snap.state, snap.mine, snap.theirs, snap.pics!!, snap.now)
             }
         }
@@ -92,8 +92,9 @@ class OurWidget : GlanceAppWidget() {
     private fun snapshot(context: Context): Snapshot {
         val state = WidgetCache.load(context)
         val now = System.currentTimeMillis()
-        if (state.paired && Prefs(context).widgetLocked(now)) {
-            return Snapshot(state, now, locked = true, mine = null, theirs = null, pics = null)
+        val prefs = Prefs(context)
+        if (state.paired && prefs.widgetLocked(now)) {
+            return Snapshot(state, now, locked = true, lastSeenTheirs = prefs.lastSeenTheirs, mine = null, theirs = null, pics = null)
         }
         val dir = WidgetCache.dir(context)
         val mine = state.myPhoto?.takeIf { it.expiresAt > now }
@@ -104,7 +105,7 @@ class OurWidget : GlanceAppWidget() {
             doodles = state.notes.mapNotNull { n -> n.doodle?.let { f -> decode(File(dir, f))?.let { n.id to it } } }.toMap(),
             waves = state.notes.filter { it.voiceMs != null }.associate { it.id to waveBitmap(it.wave) },
         )
-        return Snapshot(state, now, locked = false, mine = mine, theirs = theirs, pics = pics)
+        return Snapshot(state, now, locked = false, lastSeenTheirs = prefs.lastSeenTheirs, mine = mine, theirs = theirs, pics = pics)
     }
 
     companion object {
@@ -127,7 +128,7 @@ class OurWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = OurWidget()
 }
 
-private class Snapshot(val state: WidgetState, val now: Long, val locked: Boolean, val mine: WPhoto?, val theirs: WPhoto?, val pics: Pics?)
+private class Snapshot(val state: WidgetState, val now: Long, val locked: Boolean, val lastSeenTheirs: Long, val mine: WPhoto?, val theirs: WPhoto?, val pics: Pics?)
 
 private class Pics(val mine: Bitmap?, val theirs: Bitmap?, val doodles: Map<String, Bitmap>, val waves: Map<String, Bitmap>)
 
@@ -212,10 +213,11 @@ private fun WidgetContent(state: WidgetState, mine: WPhoto?, theirs: WPhoto?, pi
 
 /** What the widget shows while privacy is on and it isn't unlocked: no notes, photos or names of what was said. */
 @Composable
-private fun LockedContent(state: WidgetState, now: Long) {
+private fun LockedContent(state: WidgetState, now: Long, lastSeenTheirs: Long) {
     val c = GlanceTheme.colors
     val who = state.theirName.ifBlank { "your person" }
-    val lastFromThem = (state.notes.filter { !it.mine }.map { it.at } + listOfNotNull(state.theirPhoto?.at)).maxOrNull()
+    val lastFromThem = state.lastFromThem()
+    val unread = lastFromThem != null && lastFromThem > lastSeenTheirs
     Box(
         GlanceModifier.fillMaxSize().appWidgetBackground()
             .cornerRadius(android.R.dimen.system_app_widget_background_radius)
@@ -230,7 +232,13 @@ private fun LockedContent(state: WidgetState, now: Long) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("🔒", style = TextStyle(fontSize = 28.sp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🔒", style = TextStyle(fontSize = 28.sp))
+                    if (unread) {
+                        Spacer(GlanceModifier.width(6.dp))
+                        Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(c.primary)) {}
+                    }
+                }
                 Spacer(GlanceModifier.height(6.dp))
                 Text("Tap to unlock", style = style(c.onSurface, 15.sp, FontWeight.Medium, title = true), maxLines = 1)
                 if (lastFromThem != null) {

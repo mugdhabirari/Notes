@@ -34,6 +34,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("revealUntil", 0L)
         set(v) = sp.edit { putLong("revealUntil", v) }
 
+    /** Time (millis) of the partner's newest item you've already seen (by unlocking or opening the app). */
+    var lastSeenTheirs: Long
+        get() = sp.getLong("lastSeenTheirs", 0L)
+        set(v) = sp.edit { putLong("lastSeenTheirs", v) }
+
     /** True when the widget should show the lock instead of the notes and photos. */
     fun widgetLocked(now: Long = System.currentTimeMillis()) = privateWidget && now >= revealUntil
 

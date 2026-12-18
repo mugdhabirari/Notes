@@ -28,7 +28,10 @@ data class WidgetState(
     val theirPhoto: WPhoto? = null,
     val myName: String = "",
     val theirName: String = "",
-)
+) {
+    /** Time (millis) of the partner's newest note or photo in the cache, or null if none. */
+    fun lastFromThem(): Long? = (notes.filter { !it.mine }.map { it.at } + listOfNotNull(theirPhoto?.at)).maxOrNull()
+}
 
 object WidgetCache {
     fun dir(context: Context) = File(context.filesDir, "widget").apply { mkdirs() }
